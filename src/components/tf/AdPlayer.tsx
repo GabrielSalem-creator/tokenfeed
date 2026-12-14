@@ -10,7 +10,7 @@ function loadX(): Promise<void> {
   if (window.twttr?.widgets) return Promise.resolve();
   return new Promise((res) => {
     const s = document.createElement("script");
-    s.src = "https://platform.x.com/widgets.js";
+    s.src = "https://platform.twitter.com/widgets.js";
     s.async = true;
     s.onload = () => {
       const wait = () => (window.twttr?.widgets ? res() : setTimeout(wait, 100));
