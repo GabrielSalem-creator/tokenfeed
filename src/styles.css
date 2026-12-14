@@ -1,0 +1,145 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-display: "Unbounded", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-glow: var(--primary-glow);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-hot: var(--hot);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 1rem;
+  --background: oklch(0.13 0.012 265);
+  --foreground: oklch(0.97 0.01 110);
+  --card: oklch(0.17 0.014 265);
+  --card-foreground: oklch(0.97 0.01 110);
+  --popover: oklch(0.17 0.014 265);
+  --popover-foreground: oklch(0.97 0.01 110);
+  --primary: oklch(0.91 0.21 128);
+  --primary-glow: oklch(0.85 0.19 160);
+  --primary-foreground: oklch(0.16 0.03 130);
+  --secondary: oklch(0.22 0.016 265);
+  --secondary-foreground: oklch(0.95 0.01 110);
+  --muted: oklch(0.21 0.014 265);
+  --muted-foreground: oklch(0.68 0.02 265);
+  --accent: oklch(0.25 0.03 200);
+  --accent-foreground: oklch(0.97 0.01 110);
+  --hot: oklch(0.72 0.2 30);
+  --destructive: oklch(0.65 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.91 0.21 128 / 60%);
+  --chart-1: oklch(0.91 0.21 128);
+  --chart-2: oklch(0.72 0.2 30);
+  --chart-3: oklch(0.75 0.14 220);
+  --chart-4: oklch(0.85 0.19 160);
+  --chart-5: oklch(0.8 0.15 80);
+  --sidebar: oklch(0.15 0.012 265);
+  --sidebar-foreground: oklch(0.97 0.01 110);
+  --sidebar-primary: oklch(0.91 0.21 128);
+  --sidebar-primary-foreground: oklch(0.16 0.03 130);
+  --sidebar-accent: oklch(0.22 0.016 265);
+  --sidebar-accent-foreground: oklch(0.97 0.01 110);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.91 0.21 128 / 60%);
+
+  --gradient-primary: linear-gradient(120deg, var(--primary), var(--primary-glow));
+  --gradient-hero: radial-gradient(60% 50% at 50% 0%, oklch(0.91 0.21 128 / 18%), transparent 70%),
+    radial-gradient(40% 40% at 90% 30%, oklch(0.72 0.2 30 / 14%), transparent 70%);
+  --shadow-glow: 0 0 0 1px oklch(0.91 0.21 128 / 30%), 0 20px 60px -15px oklch(0.91 0.21 128 / 45%);
+  --shadow-card: 0 1px 0 0 oklch(1 0 0 / 6%) inset, 0 30px 60px -30px oklch(0 0 0 / 60%);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  html { color-scheme: dark; }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
+}
+
+@utility bg-hero { background-image: var(--gradient-hero); }
+@utility bg-gradient-primary { background-image: var(--gradient-primary); }
+@utility text-gradient-primary {
+  background-image: var(--gradient-primary);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+@utility shadow-glow { box-shadow: var(--shadow-glow); }
+@utility shadow-card { box-shadow: var(--shadow-card); }
+@utility glass {
+  background-color: color-mix(in oklab, var(--card) 70%, transparent);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+}
+@utility grid-lines {
+  background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+@keyframes tf-flash { 0% { opacity: 0 } 15% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes tf-pop { 0% { transform: scale(.3) rotate(-8deg); opacity: 0 } 55% { transform: scale(1.12) rotate(2deg); opacity: 1 } 100% { transform: scale(1) rotate(0) } }
+@keyframes tf-particle { 0% { transform: translate(0,0) scale(1); opacity: 1 } 100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0 } }
+@keyframes tf-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
+@keyframes tf-marquee { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+@keyframes tf-rise { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
+
+@utility animate-tf-flash { animation: tf-flash .9s ease-out forwards; }
+@utility animate-tf-pop { animation: tf-pop .7s cubic-bezier(.2,1.4,.4,1) forwards; }
+@utility animate-tf-particle { animation: tf-particle 1.1s cubic-bezier(.1,.8,.3,1) forwards; }
+@utility animate-tf-float { animation: tf-float 5s ease-in-out infinite; }
+@utility animate-tf-marquee { animation: tf-marquee 30s linear infinite; }
+@utility animate-tf-rise { animation: tf-rise .7s ease-out both; }
+
+/* Google brand button (dark theme per Google guidelines) */
+.google-btn { background: #131314; border: 1px solid #8E918F; color: #E3E3E3; font-family: "Google Sans", var(--font-sans); }
+.google-btn:hover { background: #1c1c1e; }

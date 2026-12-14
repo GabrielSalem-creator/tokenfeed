@@ -1,0 +1,146 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { cfEnv, db } from "@/lib/api/cf.server";
+import {
+  OAUTH_COOKIE,
+  parseCookies,
+  requestMeta,
+  sessionCookie,
+  signValue,
+  verifyValue,
+} from "@/lib/api/auth.server";
+import { lookupIp } from "@/lib/api/network.server";
+import { sha256 } from "@/lib/hash";
+
+function safeNext(next: string | null | undefined): string {
+  return next && String(next).startsWith("/") && !String(next).startsWith("//") ? String(next) : "/watch";
+}
+
+type GoogleClaims = {
+  aud?: string;
+  iss?: string;
+  exp?: number;
+  email?: string;
+  sub?: string;
+  email_verified?: boolean | string;
+  name?: string;
+  picture?: string;
+};
+
+function decodeJwt(token: string): GoogleClaims | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const pad = payload.length % 4 ? "=".repeat(4 - (payload.length % 4)) : "";
+    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/") + pad)) as GoogleClaims;
+  } catch {
+    return null;
+  }
+}
+
+function fail(origin: string, reason: string, next: string) {
+  const headers = new Headers({
+    location: `${origin}/auth?error=${encodeURIComponent(reason)}&next=${encodeURIComponent(next)}`,
+    "cache-control": "no-store",
+  });
+  headers.append("set-cookie", `${OAUTH_COOKIE}=; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+  return new Response(null, { status: 302, headers });
+}
+
+export const Route = createFileRoute("/api/auth/google/callback")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const url = new URL(request.url);
+        const origin = url.origin;
+        const env = cfEnv();
+        const code = url.searchParams.get("code");
+        const state = url.searchParams.get("state");
+        const oauthError = url.searchParams.get("error");
+
+        if (oauthError) return fail(origin, oauthError, "/watch");
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return fail(origin, "google_not_configured", "/watch");
+        if (!code || !state) return fail(origin, "missing_code", "/watch");
+
+        const decoded = await verifyValue<{ n: string; next: string }>(state);
+        const nonce = parseCookies(request.headers.get("cookie"))[OAUTH_COOKIE];
+        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch");
+        const next = safeNext(decoded.next);
+
+        let tokens: { id_token?: string; access_token?: string } | null = null;
+        try {
+          const body = new URLSearchParams({
+            code,
+            client_id: env.GOOGLE_CLIENT_ID,
+            client_secret: env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: `${origin}/api/auth/google/callback`,
+            grant_type: "authorization_code",
+          });
+          const r = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body,
+          });
+          const j = (await r.json()) as { id_token?: string; access_token?: string; error?: string; error_description?: string };
+          if (!r.ok || !j?.id_token) {
+            console.error("google token exchange failed", r.status, j);
+            return fail(origin, "token_exchange_failed", next);
+          }
+          tokens = j;
+        } catch (e) {
+          console.error("google token exchange error", e);
+          return fail(origin, "google_unreachable", next);
+        }
+
+        const claims = decodeJwt(tokens.id_token!);
+        if (!claims) return fail(origin, "bad_id_token", next);
+        const aud = String(claims.aud ?? "");
+        const iss = String(claims.iss ?? "");
+        const exp = Number(claims.exp ?? 0);
+        const email = String(claims.email ?? "").toLowerCase();
+        const sub = String(claims.sub ?? "");
+        const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+        if (String(aud ?? "") !== env.GOOGLE_CLIENT_ID) return fail(origin, "audience_mismatch", next);
+        if (!["https://accounts.google.com", "accounts.google.com"].includes(iss)) return fail(origin, "bad_issuer", next);
+        if (exp * 1000 < Date.now()) return fail(origin, "expired_token", next);
+        if (!email || !sub) return fail(origin, "no_email", next);
+        if (!emailVerified) return fail(origin, "email_not_verified", next);
+
+        const meta = await requestMeta(request);
+        const info = await lookupIp(meta.ip);
+        const salt = env.SESSION_SECRET ?? "";
+        const ipHash = meta.ip ? await sha256(salt + "ip:" + meta.ip) : null;
+
+        try {
+          const result = await db<{ user: { id: string; blocked: boolean } | null }>("auth", {
+            sub,
+            email,
+            name: String(claims.name ?? email.split("@")[0]),
+            picture: String(claims.picture ?? ""),
+            country: meta.country,
+            fp: {
+              ip: meta.ip,
+              ipHash,
+              deviceHash: null,
+              city: info.city,
+              region: info.region,
+              country: info.country,
+              isp: info.isp,
+              asn: info.asn,
+              isVpn: info.vpn,
+              ua: meta.ua,
+            },
+          });
+          if (!result?.user?.id) return fail(origin, "account_error", next);
+          const token = await signValue({ uid: result.user.id }, 60 * 60 * 24 * 30);
+          const headers = new Headers({ location: `${origin}${next}`, "cache-control": "no-store" });
+          headers.append("set-cookie", sessionCookie(token));
+          headers.append("set-cookie", `${OAUTH_COOKIE}=; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+          return new Response(null, { status: 302, headers });
+        } catch (e) {
+          console.error("sign-in failed", e);
+          return fail(origin, "database_error", next);
+        }
+      },
+    },
+  },
+});

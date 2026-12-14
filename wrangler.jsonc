@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tokenfeed",
+  "main": ".output/server/index.mjs",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".output/public"
+  },
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.mjs", "**/*.js"] }],
+  "observability": { "enabled": true },
+  "vars": {
+    "ADMIN_EMAILS": "gsal4066@gmail.com"
+  },
+  "services": [{ "binding": "DB", "service": "tokenfeed-db" }],
+  "kv_namespaces": [{ "binding": "CACHE", "id": "b2ba77c4e7dc4fe4b5e732636094011f" }]
+}

@@ -1,0 +1,12 @@
+# Copy to .dev.vars for `wrangler dev`, and set the same names as Worker secrets
+# in production. Never commit real values.
+SESSION_SECRET=
+INTERNAL_KEY=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Optional integrations
+OPENCODE_VPS_KEY=
+LOVABLE_API_KEY=
+TWITTER_BEARER_TOKEN=
+# Only needed for `vite dev` outside the Worker (points at the private db worker)
+DB_URL=
