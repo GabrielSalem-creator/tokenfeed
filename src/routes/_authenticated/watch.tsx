@@ -196,6 +196,11 @@ function Watch() {
               <Button variant="outline" className="w-full" disabled={phase !== "reward"} onClick={next}>
                 {phase === "watch" ? <><Lock /> Next locked</> : <><ChevronDown /> Next ad</>}
               </Button>
+              {phase === "watch" && (
+                <Button variant="ghost" className="w-full mt-2 text-xs text-hot" onClick={() => void next()}>
+                  Skip ad (no reward)
+                </Button>
+              )}
               {ad.description && <p className="px-1 text-sm text-muted-foreground line-clamp-4">{ad.description}</p>}
               {ad.click_url && <Button variant="outline" className="w-full" asChild><a href={ad.click_url} target="_blank" rel="noopener noreferrer sponsored">Visit {ad.company}</a></Button>}
             </aside>

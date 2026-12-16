@@ -52,6 +52,6 @@ describe("token metering", () => {
   });
   it("reserves for OpenCode hidden context", () => {
     const reserve = reserveTokensForModel("big-pickle", [{ role: "user", content: "how are you" }], 2048, "opencode");
-    expect(reserve).toBeGreaterThanOrEqual(6000);
+    expect(reserve).toBeGreaterThanOrEqual(3000);
   });
 });

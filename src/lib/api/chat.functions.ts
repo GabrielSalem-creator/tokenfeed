@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.server";
 import { cfEnv, db } from "@/lib/api/cf.server";
-import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId } from "@/lib/rules";
+import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel } from "@/lib/rules";
 
 const Msg = z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1).max(12000) });
 
@@ -19,11 +19,12 @@ export const chatCompletion = createServerFn({ method: "POST" })
     const balance = Math.max(0, await freshCredits());
     const estimate = reserveTokensForModel(modelId, data.messages as any, 2048, model.provider);
     const reserved = Math.min(estimate, balance);
+    const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(data.messages as any).length / 4))));
 
     if (reserved < 1) {
       return {
         ok: false as const,
-        error: `This call needs about ${estimate.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`,
+        error: `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimate.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`,
         requiredTokens: estimate,
         balanceTokens: balance,
       };
@@ -39,7 +40,7 @@ export const chatCompletion = createServerFn({ method: "POST" })
     if (!spend.ok) {
       const live = Math.max(0, await freshCredits());
       const reason = spend.error === "INSUFFICIENT"
-        ? `This call needs about ${estimate.toLocaleString("en-US")} available tokens. You have ${live.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`
+        ? `No tokens available for this call. You have ${live.toLocaleString("en-US")}. A typical call uses about ${estimate.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`
         : "Could not reserve tokens. Try again.";
       return { ok: false as const, error: reason, requiredTokens: estimate, balanceTokens: live };
     }
@@ -54,9 +55,15 @@ export const chatCompletion = createServerFn({ method: "POST" })
       const reasoning = Math.max(0, Number(usage["reasoning_tokens"] ?? 0));
       const tokensOut = Math.max(0, Number(usage["completion_tokens"] ?? 0)) + reasoning;
       const measured = billableTokens(usage as any);
-      const billed = measured > 0 ? measured : reserved;
+      // Never keep the full reservation when the provider reports no usage:
+      // bill only the prompt-estimate floor so a short reply can't erase a
+      // whole balance. When the provider reports usage, reconcile to exactly
+      // what was measured (refunds the unused reservation).
+      const billed = measured > 0 ? measured : Math.min(reserved, promptEstimate);
       if (usageId) {
-        await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: 0, cost: billed }).catch(() => undefined);
+        // Never swallow reconciliation: if it fails the whole call is rolled
+        // back so tokens can't silently disappear.
+        await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: 0, cost: billed });
       }
       return billed;
     };

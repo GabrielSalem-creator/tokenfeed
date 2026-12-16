@@ -5,6 +5,7 @@ import {
   resolveModelId,
   messagesToPrompt,
   reserveTokensForModel,
+  tokenCostForModel,
 } from "@/lib/rules";
 import { sha256 } from "@/lib/hash";
 import { cfEnv, db } from "@/lib/api/cf.server";
@@ -83,8 +84,9 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const balance = Math.max(0, Number(me?.user?.credits ?? 0));
         const estimatedCost = reserveTokensForModel(modelId, body.messages as any, requestedMax, model.provider);
         const reservedCost = Math.min(estimatedCost, balance);
+        const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(body.messages as any).length / 4))));
         if (reservedCost < 1) {
-          return fail(402, `This call needs about ${estimatedCost.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+          return fail(402, `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimatedCost.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
         }
         const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {
           userId: k.userId, keyId: k.id, model: modelId, cost: reservedCost, requestId: requestId || null,
@@ -93,7 +95,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           if (spend.error === "BLOCKED") return fail(403, "This account is blocked from spending tokens.");
           if (spend.error === "BAD_KEY") return fail(401, "Invalid or revoked API key");
           if (spend.error === "INSUFFICIENT") {
-            return fail(402, `This call needs about ${estimatedCost.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+            return fail(402, `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimatedCost.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
           }
           return fail(402, "Could not reserve tokens. Try again.");
         }
@@ -116,8 +118,12 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const reasoning = Math.max(0, Number(usage.reasoning_tokens ?? 0));
           const tokensOut = Math.max(0, Number(usage.completion_tokens ?? 0)) + reasoning;
           const measured = billableTokens(usage);
-          const actualCost = measured > 0 ? measured : reservedCost;
-          try { await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started, cost: actualCost }); } catch { /* non-fatal */ }
+          // Never keep the full reservation when the provider reports no usage:
+          // bill only the prompt-estimate floor so a short reply can't erase a
+          // whole balance. When usage is reported, reconcile to exactly what
+          // was measured (refunds the unused reservation).
+          const actualCost = measured > 0 ? measured : Math.min(reservedCost, promptEstimate);
+          await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started, cost: actualCost });
           return actualCost;
         };
         const logEvent = (kind: string, detail: string) => { void db("logEvent", { kind, detail }).catch(() => undefined); };

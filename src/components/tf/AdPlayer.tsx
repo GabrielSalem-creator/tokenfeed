@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 declare global {
   interface Window {
@@ -32,6 +32,19 @@ export function AdPlayer({
   videoUrl?: string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [unmuted, setUnmuted] = useState(false);
+
+  // First user interaction with the video unmutes it (browsers block
+  // autoplay-with-sound until the user gestures).
+  const handleVideoClick = () => {
+    if (videoRef.current) {
+      videoRef.current.muted = false;
+      videoRef.current.play().catch(() => undefined);
+    }
+    setUnmuted(true);
+  };
+
   useEffect(() => {
     if (platform !== "twitter" || !ref.current) return;
     const el = ref.current;
@@ -48,17 +61,20 @@ export function AdPlayer({
   if (platform === "video" && videoUrl) {
     return (
       <video
+        ref={videoRef}
         key={videoUrl}
         className="h-full w-full bg-background object-contain"
         src={videoUrl}
         autoPlay
-        muted
+        muted={!unmuted}
         playsInline
         controls
         controlsList="nodownload noplaybackrate"
         disablePictureInPicture
         loop
         title={title}
+        onClick={handleVideoClick}
+        onTouchStart={handleVideoClick}
       />
     );
   }
@@ -67,7 +83,8 @@ export function AdPlayer({
       <iframe
         key={embedId}
         className="h-full w-full"
-        src={`https://www.tiktok.com/player/v1/${embedId}?autoplay=1&muted=1&loop=1&rel=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&native_context_menu=0&closed_caption=0&music_info=0`}
+        // Don't force muted so sound can play once the user interacts.
+        src={`https://www.tiktok.com/player/v1/${embedId}?autoplay=1&loop=1&rel=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&native_context_menu=0&closed_caption=0&music_info=0`}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
         allowFullScreen
         title={title}
@@ -75,7 +92,7 @@ export function AdPlayer({
     );
   }
   if (platform === "youtube") {
-    const src = `https://www.youtube-nocookie.com/embed/${embedId}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1&loop=1&playlist=${embedId}&modestbranding=1&iv_load_policy=3`;
+    const src = `https://www.youtube-nocookie.com/embed/${embedId}?autoplay=1&controls=0&rel=0&playsinline=1&loop=1&playlist=${embedId}&modestbranding=1&iv_load_policy=3`;
     return (
       <iframe
         key={embedId}

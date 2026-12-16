@@ -111,7 +111,7 @@ export function reserveTokensForModel(
   // OpenCode injects its own system prompt and tool context. Reserve for it so
   // a short user message cannot under-reserve a real call. The unused portion
   // is refunded by recordUsage after the provider reports actual usage.
-  const hiddenContext = provider === "opencode" ? 4096 : 512;
+  const hiddenContext = provider === "opencode" ? 1024 : 512;
   return tokenCostForModel(model, prompt + outCap + hiddenContext);
 }
 

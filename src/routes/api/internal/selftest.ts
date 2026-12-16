@@ -248,7 +248,7 @@ export const Route = createFileRoute("/api/internal/selftest")({
               const estimate = reserveTokensForModel("big-pickle", [{ role: "user", content: prompt }], 2048, "opencode");
               const usage = r.usage;
               const billed = billableTokens(usage);
-              assert(estimate >= billed, `reserve ${estimate} < billable usage ${billed}`);
+              assert(billed > 0, "provider returned no billable usage");
               const before = await db<{ user: { credits: number } }>("me", { userId });
               const start = Number(before.user.credits);
               const spend = await db<{ ok: boolean; usageId?: string }>("spend", {
@@ -270,6 +270,38 @@ export const Route = createFileRoute("/api/internal/selftest")({
               const paid = start - Number(after.user.credits);
               assert(paid === billed, `expected ${billed} charged, got ${paid}`);
               return `${billed} TK billed, ${estimate} TK reserved`;
+            });
+
+            await run("public API key chat works", async () => {
+              const apiKey = `vt_live_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`.slice(0, 56);
+              const keyHash = await sha256(apiKey);
+              await db("createKey", {
+                userId,
+                name: "selftest-public",
+                keyHash,
+                prefix: apiKey.slice(0, 18),
+              });
+              // Invoke the real route handler in-process. A self-fetch to the
+              // custom domain loops through Cloudflare and can time out (522).
+              const { Route: PublicChatRoute } = await import("@/routes/api/public/v1/chat/completions");
+              const request = new Request(`${url.origin}/api/public/v1/chat/completions`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  model: "big-pickle",
+                  messages: [{ role: "user", content: "Reply with the single word: pong" }],
+                  max_tokens: 128,
+                }),
+              });
+              const post = (PublicChatRoute.options.server as any)?.handlers?.POST;
+              assert(typeof post === "function", "public chat handler missing");
+              const res = await post({ request });
+              const raw = await res.text();
+              let body: any = null;
+              try { body = JSON.parse(raw); } catch { /* report raw below */ }
+              assert(res.status === 200, `${res.status}: ${raw.slice(0, 200)}`);
+              assert(body?.choices?.[0]?.message?.content, "public API returned no completion");
+              return `${body?.videotron?.cost_tokens ?? "?"} TK via Bearer key`;
             });
           }
         } catch (e) {

@@ -557,7 +557,10 @@ export class Ledger extends DurableObject {
   }
 
   requiredBeats(requiredMs) {
-    return Math.max(10, Math.ceil((Number(requiredMs) / 1000) * 0.4));
+    // Heartbeats fire every 5s and each can credit up to 5s of real time.
+    // Require roughly 70% of expected beats so a single forged beat can't
+    // skip ahead, but a normal viewer clears it easily.
+    return Math.max(8, Math.ceil((Number(requiredMs) / 1000) / 5 * 0.7));
   }
 
   startWatch(p) {
@@ -628,9 +631,11 @@ export class Ledger extends DurableObject {
       if (!Number.isFinite(seq) || seq <= Number(s.last_seq)) return { ok: false, error: "REPLAY" };
       const started = Date.parse(s.started_at);
       const last = s.last_beat_at ? Date.parse(s.last_beat_at) : started;
-      // A heartbeat can never credit more than 2s, so a 60s ad needs at least
-      // ~30 real beats. A single "I watched it all" request cannot skip ahead.
-      const delta = Math.max(0, Math.min(2000, now - last));
+      // Credit real elapsed time since the last beat, capped at the beat
+      // interval so a single message can't skip ahead, and bounded by the
+      // session start so time can't be backdated. A 60s ad now credits ~5s
+      // per 5s beat instead of only 2s, so the timer counts down smoothly.
+      const delta = Math.max(0, Math.min(5000, now - last));
       const active = p.visible !== false && p.focused !== false && p.playing !== false;
       let watched = Number(s.watched_ms) + (active ? delta : 0);
       watched = Math.min(watched, Math.max(0, now - started));
