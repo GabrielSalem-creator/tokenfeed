@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/api/cf.server";
 import { sha256 } from "@/lib/hash";
 import { internalJson, isInternalRequest } from "@/lib/api/internal.server";
+import { REWARD_TOKENS_PER_AD } from "@/lib/rules";
 
 type Step = { name: string; ok: boolean; ms: number; detail?: string | undefined };
 
@@ -139,6 +140,19 @@ export const Route = createFileRoute("/api/internal/selftest")({
             return "webdriver blocked";
           });
 
+          await run("watch claim pays configured tokens", async () => {
+            const r = await db<{ ok: boolean; reward: number; paid: number; claim?: { error?: string } }>("selftestClaimReward", {
+              userId,
+              adId,
+              reward: REWARD_TOKENS_PER_AD,
+            });
+            assert(
+              r.ok && r.reward === REWARD_TOKENS_PER_AD && r.paid === REWARD_TOKENS_PER_AD,
+              `expected ${REWARD_TOKENS_PER_AD} tokens, got ${r.paid} (${r.claim?.error ?? "ok"})`,
+            );
+            return `${r.paid} tokens paid`;
+          });
+
           let keyId = "";
           const keyHash = await sha256(`tf_live_selftest_${crypto.randomUUID()}`);
           await run("create + find API key", async () => {
@@ -201,6 +215,12 @@ export const Route = createFileRoute("/api/internal/selftest")({
             const d = await db<{ profile: { credits: number }; keys: unknown[] }>("dashboard", { userId });
             assert(d?.profile, "no profile");
             return `${d.keys.length} keys`;
+          });
+
+          await run("invite pays both accounts", async () => {
+            const r = await db<{ ok: boolean; reward: number; claim?: { error?: string } }>("selftestInvite");
+            assert(r.ok, `invite claim failed: ${r.claim?.error ?? "unknown"}`);
+            return `${r.reward} tokens each`;
           });
 
           await run("agent snapshot computes", async () => {

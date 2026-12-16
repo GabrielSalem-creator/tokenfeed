@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { googleSignInUrl } from "@/lib/auth-client";
 
-export function GoogleButton({ next = "/watch", invite }: { next?: string; invite?: string }) {
+export function GoogleButton({ next = "/watch", invite }: { next?: string | undefined; invite?: string | undefined }) {
   const [busy, setBusy] = useState(false);
   return (
     <a

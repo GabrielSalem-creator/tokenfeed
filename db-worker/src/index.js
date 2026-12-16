@@ -112,6 +112,11 @@ export class Ledger extends DurableObject {
       `CREATE TABLE IF NOT EXISTS agent_snapshots (
         id TEXT PRIMARY KEY, captured_at TEXT, payload TEXT
       )`,
+      `CREATE TABLE IF NOT EXISTS referrals (
+        id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, invited_id TEXT NOT NULL,
+        reward_tokens INTEGER NOT NULL DEFAULT 0, created_at TEXT
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS ref_invited ON referrals(invited_id)`,
     ];
     for (const s of stmts) this.run(s);
 
@@ -680,7 +685,7 @@ export class Ledger extends DurableObject {
         today(),
       );
       if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 50)) return { ok: false, error: "DAILY_LIMIT" };
-      const reward = Math.max(0, Math.min(10_000, Number(p.reward ?? 1000)));
+      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 50_000)));
       this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
         `UPDATE users SET credits = credits + ?, ads_watched = ads_watched + 1, last_seen_at = ? WHERE id = ?`,
@@ -887,38 +892,6 @@ export class Ledger extends DurableObject {
       );
       return { ok: true, cost };
     });
-  }
-
-  refund(p) {
-    return this.tx(() => {
-      const row = this.one(`SELECT * FROM api_usage WHERE id = ?`, p.usageId);
-      if (!row) return { ok: false, error: "NOT_FOUND" };
-      if (Number(row.refunded)) return { ok: true, already: true };
-      this.run(
-        `UPDATE api_usage SET refunded = 1, tokens_in = ?, tokens_out = ?, latency_ms = ? WHERE id = ?`,
-        Math.max(0, Number(p.tokensIn ?? row.tokens_in ?? 0)),
-        Math.max(0, Number(p.tokensOut ?? row.tokens_out ?? 0)),
-        Math.max(0, Number(p.latencyMs ?? row.latency_ms ?? 0)),
-        p.usageId,
-      );
-      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, Number(row.cost), row.user_id);
-      if (row.key_id) {
-        this.run(`UPDATE api_keys SET credits_used = MAX(0, credits_used - ?) WHERE id = ?`, Number(row.cost), row.key_id);
-      }
-      return { ok: true };
-    });
-  }
-
-  recordUsage(p) {
-    if (!p.usageId) return { ok: false };
-    this.run(
-      `UPDATE api_usage SET tokens_in = ?, tokens_out = ?, latency_ms = ? WHERE id = ? AND refunded = 0`,
-      Math.max(0, Number(p.tokensIn ?? 0)),
-      Math.max(0, Number(p.tokensOut ?? 0)),
-      Math.max(0, Number(p.latencyMs ?? 0)),
-      p.usageId,
-    );
-    return { ok: true };
   }
 
   adminData() {
@@ -1329,6 +1302,92 @@ export class Ledger extends DurableObject {
     return { ok: true };
   }
 
+  /** Throwaway watch claim: verifies the configured payout reaches the balance. */
+  selftestClaimReward(p) {
+    const u = this.userById(p.userId);
+    const ad = this.one(`SELECT id FROM ads WHERE id = ? AND active = 1`, p.adId);
+    if (!u || !ad) return { ok: false, error: "SETUP_FAILED" };
+    const before = Number(u.credits ?? 0);
+    const session = this.startWatch({
+      userId: p.userId,
+      adId: p.adId,
+      minSeconds: 10,
+      signals: { ua: "selftest" },
+    });
+    if (!session.ok) return { ok: false, error: session.error ?? "SESSION_FAILED" };
+    // Internal self-test only: simulate the server-verified heartbeat totals.
+    this.run(
+      `UPDATE watch_sessions SET watched_ms = ?, beats = ?, interactions = ?, completed = 1 WHERE id = ?`,
+      10_000,
+      20,
+      1,
+      session.sessionId,
+    );
+    const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 50_000)));
+    const claim = this.claim({
+      userId: p.userId,
+      sessionId: session.sessionId,
+      nonce: session.nonce,
+      text: "selftest verified watch payout",
+      reward,
+      minSeconds: 10,
+      dailyLimit: 50,
+    });
+    const after = Number(this.userById(p.userId)?.credits ?? 0);
+    return {
+      ok: !!claim.ok && Number(claim.reward) === reward && after - before === reward,
+      reward,
+      paid: after - before,
+      claim,
+    };
+  }
+
+  /** Throwaway invite claim: verifies both balances move in one transaction. */
+  selftestInvite() {
+    const ids = [];
+    try {
+      const emails = ["invite-a@selftest.local", "invite-b@selftest.local"];
+      for (let i = 0; i < emails.length; i++) {
+        let u = this.one(`SELECT * FROM users WHERE email = ?`, emails[i]);
+        if (!u) {
+          const id = rid("u");
+          this.run(
+            `INSERT INTO users (id, google_sub, email, display_name, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
+             VALUES (?,?,?,?,0,0,0,1,?,?)`,
+            id, `selftest-invite-${i}`, emails[i], "Invite selftest", nowIso(), nowIso(),
+          );
+          u = this.userById(id);
+        }
+        this.run(
+          `UPDATE users SET credits = 0, invited_by = NULL, invite_claimed_at = NULL,
+           test_account = 1, blocked = 0 WHERE id = ?`,
+          u.id,
+        );
+        ids.push(u.id);
+      }
+      const code = this.ensureInviteCode(ids[0]);
+      this.run(`UPDATE users SET test_account = 0 WHERE id IN (?,?)`, ids[0], ids[1]);
+      const reward = 500;
+      const claim = this.claimInvite({ userId: ids[1], code, rewardTokens: reward });
+      const a = Number(this.userById(ids[0]).credits);
+      const b = Number(this.userById(ids[1]).credits);
+      const ref = this.one(`SELECT reward_tokens FROM referrals WHERE invited_id = ?`, ids[1]);
+      return {
+        ok: !!claim.ok && a === reward && b === reward && Number(ref?.reward_tokens ?? 0) === reward,
+        reward,
+        claim,
+      };
+    } finally {
+      if (ids.length === 2) {
+        this.run(`DELETE FROM referrals WHERE inviter_id = ? OR invited_id = ?`, ids[0], ids[1]);
+        for (const id of ids) {
+          this.run(`DELETE FROM credit_log WHERE user_id = ? AND ad_id = 'invite_bonus'`, id);
+          this.run(`UPDATE users SET credits = 0, invited_by = NULL, invite_claimed_at = NULL, test_account = 1 WHERE id = ?`, id);
+        }
+      }
+    }
+  }
+
   selftestUser() {
     const email = "selftest@tokenfeed.local";
     let u = this.one(`SELECT * FROM users WHERE email = ?`, email);
@@ -1412,6 +1471,8 @@ export class Ledger extends DurableObject {
         return { code: fresh?.invite_code ?? null, invitedCount: invited.length, earnedTokens: invited.reduce((a,r)=>a+Number(r.reward_tokens??0),0) };
       }
       case "selftestUser": return this.selftestUser();
+      case "selftestClaimReward": return this.selftestClaimReward(p);
+      case "selftestInvite": return this.selftestInvite();
       case "selftestFinish": return this.selftestFinish(p);
       case "stats": return this.seats();
       case "settings": return {
@@ -1451,10 +1512,6 @@ export default {
     } catch (e) {
       console.error("db error", body?.op, e?.stack ?? e);
       return json({ ok: false, error: e?.message ?? "Database error" }, 500);
-    }
-  },
-};
-se, error: e?.message ?? "Database error" }, 500);
     }
   },
 };
