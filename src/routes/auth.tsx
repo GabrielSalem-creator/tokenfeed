@@ -4,15 +4,15 @@ import { z } from "zod";
 import { GoogleButton } from "@/components/tf/GoogleButton";
 import { Logo } from "@/components/tf/Logo";
 import { fetchMe, safeNext } from "@/lib/auth-client";
-import { ShieldCheck, Lock, Eye } from "lucide-react";
+import { SIGNUP_BONUS_TOKENS } from "@/lib/rules";
 
 export const Route = createFileRoute("/auth")({
-  validateSearch: z.object({ next: z.string().optional(), error: z.string().optional() }),
+  validateSearch: z.object({ next: z.string().optional(), error: z.string().optional(), invite: z.string().optional() }),
   head: () => ({
     meta: [
-      { title: "Sign in — TokenFeed" },
-      { name: "description", content: "Sign in with Google to start earning AI API tokens on TokenFeed." },
-      { property: "og:title", content: "Sign in — TokenFeed" },
+      { title: "Sign in — Videotron" },
+      { name: "description", content: "Sign in with Google to earn AI API tokens on Videotron." },
+      { property: "og:title", content: "Sign in — Videotron" },
       { property: "og:description", content: "Sign in with Google to start earning AI API tokens." },
     ],
   }),
@@ -32,7 +32,8 @@ const ERRORS: Record<string, string> = {
 };
 
 function AuthPage() {
-  const { next, error } = Route.useSearch();
+  const { next, error, invite } = Route.useSearch();
+  useEffect(() => { if (invite) localStorage.setItem("videotron_invite", invite.trim().toUpperCase()); }, [invite]);
   const nav = useNavigate();
   const target = safeNext(next);
 
@@ -41,45 +42,39 @@ function AuthPage() {
     fetchMe().then((me) => {
       if (alive && me.user) nav({ to: target });
     });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [nav, target]);
 
   return (
-    <div className="relative grid min-h-screen place-items-center overflow-hidden bg-hero px-4">
-      <div className="pointer-events-none absolute inset-0 grid-lines opacity-60" />
-      <div className="relative w-full max-w-md animate-tf-rise rounded-3xl glass p-8 shadow-card">
+    <div className="grid min-h-screen place-items-center bg-hero px-5 py-12">
+      <div className="w-full max-w-md border border-border bg-card p-8 shadow-card">
         <Logo />
-        <h1 className="mt-8 text-3xl font-bold leading-tight">
-          Watch. Type. <span className="text-gradient-primary">Earn tokens.</span>
-        </h1>
-        <p className="mt-3 text-muted-foreground">One Google account per person. Each ad you watch adds 1,000 tokens to your API balance.</p>
+        <p className="mt-9 font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Access / Google account</p>
+        <h1 className="mt-3 font-display text-3xl font-bold uppercase leading-tight">Sign in to earn.</h1>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+          One Google account per person. Every verified ad adds tokens to your API balance, and you start with
+          {" "}{SIGNUP_BONUS_TOKENS.toLocaleString("en-US")} tokens.
+        </p>
+
+        {invite && (
+          <p className="mt-5 border-l-2 border-primary bg-background px-4 py-3 font-mono text-xs text-primary">
+            Invite code {invite.trim().toUpperCase()} will be applied after sign-in.
+          </p>
+        )}
 
         {error && (
-          <div className="mt-6 rounded-2xl border border-hot/40 bg-hot/10 p-4 text-sm text-hot">
+          <div className="mt-5 border-l-2 border-hot bg-background px-4 py-3 text-sm text-hot">
             {ERRORS[error] ?? "Sign-in failed. Please try again."}
           </div>
         )}
 
-        <div className="mt-8">
-          <GoogleButton next={target} />
-        </div>
+        <div className="mt-8"><GoogleButton next={target} invite={invite ?? undefined} /></div>
 
-        <div className="mt-8 space-y-3 rounded-2xl bg-secondary/60 p-4 text-xs text-muted-foreground">
-          <p className="flex items-start gap-3">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            Google is the only way in. No passwords, no throwaway emails.
-          </p>
-          <p className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            We check your device, network and VPN signals to stop duplicate-account farming.
-          </p>
-          <p className="flex items-start gap-3">
-            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            We only read your name, email and profile photo. We never post for you.
-          </p>
-        </div>
+        <dl className="mt-8 divide-y border-y border-border font-mono text-xs">
+          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Login</dt><dd>Google only. No passwords or throwaway emails.</dd></div>
+          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Checks</dt><dd>Device and network signals stop duplicate accounts.</dd></div>
+          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Data</dt><dd>Name, email, avatar. We never post for you.</dd></div>
+        </dl>
       </div>
     </div>
   );

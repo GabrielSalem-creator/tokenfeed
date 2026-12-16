@@ -92,7 +92,13 @@ export async function lookupIp(ip: string): Promise<IpInfo> {
   }
 }
 
-export type NetworkCheck = { vpn: boolean; blocked: boolean; reason: string | null };
+export type NetworkCheck = {
+  vpn: boolean;
+  blocked: boolean;
+  reason: string | null;
+  deviceHash: string;
+  ipHash: string | null;
+};
 
 /**
  * Registers the current network + browser fingerprint and blocks the account
@@ -125,5 +131,7 @@ export async function checkNetwork(userId: string, deviceId: string): Promise<Ne
     vpn: !!r?.vpn,
     blocked: !!r?.blocked,
     reason: r?.vpn && !r?.blocked ? "VPN or proxy detected. Turn it off and reload to earn tokens." : (r?.reason ?? null),
+    deviceHash,
+    ipHash: meta.ip ? ipHash : null,
   };
 }

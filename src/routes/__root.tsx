@@ -11,10 +11,10 @@ function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-gradient-primary">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h1 className="font-mono text-7xl font-semibold tabular text-primary">404</h1>
+        <h2 className="mt-4 font-display text-xl font-bold uppercase text-foreground">Page not found</h2>
         <p className="mt-2 text-sm text-muted-foreground">This page doesn't exist or has been moved.</p>
-        <Link to="/" className="mt-6 inline-flex rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground">Go home</Link>
+        <Link to="/" className="mt-6 inline-flex border border-primary bg-primary px-5 py-2 font-mono text-xs uppercase tracking-widest text-primary-foreground">Go home</Link>
       </div>
     </div>
   );
@@ -43,17 +43,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "TokenFeed — Watch tech ads, earn AI API credits" },
-      { name: "description", content: "Watch short ads from tech companies and earn free AI API tokens." },
+      { title: "Videotron: Watch ads. Earn AI tokens." },
+      { name: "description", content: "Watch short tech ads, prove you watched, and spend AI tokens with an API key or in chat." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" },
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "alternate icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
   shellComponent: RootShell,

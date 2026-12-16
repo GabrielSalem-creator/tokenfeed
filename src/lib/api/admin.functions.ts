@@ -160,3 +160,5 @@ export const syncFromX = createServerFn({ method: "POST" })
     const r = await syncHashtags(data.hashtags);
     return { ok: r.errors.length === 0, error: r.errors.join("\n") || undefined, added: r.added };
   });
+
+export const adjustTokens = adjustCredits;

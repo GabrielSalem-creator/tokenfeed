@@ -1,27 +1,30 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getDashboard, createApiKey, revokeApiKey } from "@/lib/api/platform.functions";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Copy, KeyRound, Play, Plus, ShieldAlert, Settings } from "lucide-react";
+import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { Copy } from "lucide-react";
 
 const dashQuery = (fn: () => ReturnType<typeof getDashboard>) => queryOptions({ queryKey: ["dashboard"], queryFn: () => fn() });
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({ meta: [
-    { title: "Dashboard — TokenFeed" },
+    { title: "Dashboard — Videotron" },
     { name: "description", content: "Your token balance, API keys and usage." },
-    { property: "og:title", content: "Dashboard — TokenFeed" },
-    { property: "og:description", content: "Manage your TokenFeed API keys and credits." },
+    { property: "og:title", content: "Dashboard — Videotron" },
+    { property: "og:description", content: "Manage your Videotron API keys and tokens." },
   ] }),
   loader: ({ context }) => context.queryClient.ensureQueryData(dashQuery(() => getDashboard())),
   component: Dashboard,
 });
+
+const fmt = (n: number) => Number(n || 0).toLocaleString("en-US");
 
 function Dashboard() {
   const fn = useServerFn(getDashboard);
@@ -31,9 +34,13 @@ function Dashboard() {
   const revokeFn = useServerFn(revokeApiKey);
   const [name, setName] = useState("");
   const [newKey, setNewKey] = useState<string | null>(null);
-  const p = data.profile;
-  const credits = p?.credits ?? 0;
-  const toNext = 10000 - (credits % 10000);
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+
+  const p: any = data.profile ?? {};
+  const tokens = Number(p.credits ?? p.tokens ?? 0);
+  const inviteCode = (data as any).invite?.code as string | undefined;
+  const inviteUrl = inviteCode ? `${origin || ""}/invite/${inviteCode}` : "Generating your link...";
 
   async function create() {
     const r = await createFn({ data: { name: name || "My key" } });
@@ -43,68 +50,107 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen">
-      <SiteHeader credits={credits} />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-10">
-        {p?.blocked && (
-          <div className="flex items-start gap-3 rounded-2xl border border-hot/40 bg-hot/10 p-4 text-sm"><ShieldAlert className="h-5 w-5 shrink-0 text-hot" />{p.block_reason}</div>
+      <SiteHeader tokens={tokens} />
+      <main className="mx-auto max-w-6xl px-5 py-10">
+        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Account / Overview</p>
+        <h1 className="mt-3 font-display text-3xl font-bold uppercase sm:text-4xl">Dashboard</h1>
+
+        {p.blocked && (
+          <div className="mt-6 border-l-2 border-hot bg-card px-4 py-3 text-sm text-hot">{p.block_reason}</div>
         )}
-        <div className="grid gap-6 md:grid-cols-3">
-          <section className="relative overflow-hidden rounded-3xl glass p-8 shadow-card md:col-span-2">
-            <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
-            <p className="text-sm text-muted-foreground">Hey {p?.display_name ?? "there"} — your balance</p>
-            <div className="mt-2 font-display text-6xl font-black md:text-7xl"><span className="text-gradient-primary">{credits.toLocaleString()}</span></div>
-            <p className="mt-1 font-mono text-xs tracking-widest text-muted-foreground">TOKENS</p>
-            <div className="mt-8 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-gradient-primary" style={{ width: `${((credits % 10000) / 10000) * 100}%` }} /></div>
-            <p className="mt-2 text-xs text-muted-foreground">{toNext.toLocaleString()} to your next 10k</p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button variant="hero" asChild><Link to="/watch"><Play /> Earn more</Link></Button>
-              {data.isAdmin && <Button variant="glass" asChild><Link to="/admin"><Settings /> Admin</Link></Button>}
+
+        <div className="mt-8 grid gap-px bg-border md:grid-cols-3">
+          <section className="bg-card p-6 md:col-span-2 md:p-8">
+            <div className="flex items-center justify-between">
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Available balance</p>
+              <span className="border border-primary px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-primary">Spendable</span>
+            </div>
+            <p className="mt-5 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">{fmt(tokens)}</p>
+            <p className="mt-2 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Tokens</p>
+            <div className="mt-8 flex flex-wrap gap-3 border-t border-border pt-6">
+              <Button variant="hero" asChild><Link to="/watch">Earn more</Link></Button>
+              <Button variant="outline" asChild><Link to="/chat">Open chat</Link></Button>
+              {data.isAdmin && <Button variant="outline" asChild><Link to="/admin">Admin</Link></Button>}
+              {data.isAdmin && <Button variant="outline" asChild><Link to="/agents">Agents</Link></Button>}
             </div>
           </section>
-          <section className="rounded-3xl glass p-8 shadow-card">
-            <p className="text-sm text-muted-foreground">Ads watched</p>
-            <div className="mt-2 font-display text-5xl font-black">{p?.ads_watched ?? 0}</div>
-            <ul className="mt-6 space-y-2 text-sm">
-              {data.earnings.length === 0 && <li className="text-muted-foreground">No ads yet.</li>}
+          <section className="bg-card p-6 md:p-8">
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Watch ledger</p>
+            <p className="mt-5 font-mono text-4xl font-semibold tabular">{fmt(p.ads_watched ?? 0)}</p>
+            <p className="mt-1 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Ads verified</p>
+            <div className="mt-6 divide-y border-t border-border text-sm">
+              {data.earnings.length === 0 && <p className="py-4 text-muted-foreground">No rewards yet.</p>}
               {data.earnings.map((e) => (
-                <li key={e.id} className="flex justify-between"><span className="text-muted-foreground">{e.company ?? "Ad"}</span><span className="font-mono text-primary">+{e.credits}</span></li>
+                <div key={e.id} className="flex justify-between gap-4 py-2.5">
+                  <span className="truncate text-muted-foreground">{e.company ?? "Ad"}</span>
+                  <span className="shrink-0 font-mono tabular text-primary">+{fmt((e as any).tokens ?? (e as any).credits ?? 0)}</span>
+                </div>
               ))}
-            </ul>
+            </div>
           </section>
         </div>
 
-        <section className="rounded-3xl glass p-8 shadow-card">
+        <section className="mt-8 border border-border border-l-2 border-l-primary bg-card p-6 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div><h2 className="text-2xl font-bold">API keys</h2><p className="text-sm text-muted-foreground">Create as many as you need. Keys spend from one shared balance.</p></div>
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Referrals</p>
+              <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite a builder</h2>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+                Both of you receive {fmt(INVITER_BONUS_TOKENS)} tokens when a new account signs up through this link on a real device.
+              </p>
+            </div>
+            <p className="font-mono text-xs tabular text-muted-foreground">
+              Invited: {(data as any).invite?.invitedCount ?? 0} · Earned: {fmt((data as any).invite?.earnedTokens ?? 0)} TK
+            </p>
+          </div>
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+            <Input readOnly value={inviteUrl} aria-label="Your invite link" className="font-mono text-xs" />
+            <Button variant="outline" disabled={!inviteCode} onClick={() => {
+              if (!inviteCode) return;
+              void navigator.clipboard.writeText(`${window.location.origin}/invite/${inviteCode}`);
+              toast.success("Invite link copied");
+            }}>Copy link</Button>
+          </div>
+        </section>
+
+        <section className="mt-8 border border-border bg-card p-6 md:p-8">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Credentials</p>
+              <h2 className="mt-2 font-display text-2xl font-bold uppercase">API keys</h2>
+              <p className="mt-2 text-sm text-muted-foreground">Keys spend from the shared balance above.</p>
+            </div>
             <div className="flex gap-2">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-48 rounded-full" />
-              <Button variant="hero" onClick={create}><Plus /> Create key</Button>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-44" />
+              <Button onClick={create}>Create key</Button>
             </div>
           </div>
+
           {newKey && (
-            <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/10 p-4">
-              <p className="text-sm font-semibold">Copy your key now — you won't see it again.</p>
-              <div className="mt-2 flex items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-xl bg-background/60 px-3 py-2 font-mono text-sm">{newKey}</code>
-                <Button size="icon" variant="glass" aria-label="Copy key" onClick={() => { navigator.clipboard.writeText(newKey); toast.success("Copied"); }}><Copy /></Button>
+            <div className="mt-6 border border-primary bg-background p-4">
+              <p className="text-sm font-semibold">Copy this key now. It won't be shown again.</p>
+              <div className="mt-3 flex items-center gap-2">
+                <code className="flex-1 overflow-x-auto border border-border bg-card px-3 py-2 font-mono text-xs">{newKey}</code>
+                <Button size="icon" variant="outline" aria-label="Copy key" onClick={() => { void navigator.clipboard.writeText(newKey); toast.success("Copied"); }}><Copy /></Button>
               </div>
             </div>
           )}
-          <div className="mt-6 divide-y rounded-2xl border">
-            {data.keys.length === 0 && <p className="p-6 text-sm text-muted-foreground">No keys yet.</p>}
+
+          <div className="mt-6 divide-y border-y border-border">
+            {data.keys.length === 0 && <p className="py-5 text-sm text-muted-foreground">No keys yet.</p>}
             {data.keys.map((k) => (
-              <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex items-center gap-3">
-                  <KeyRound className={`h-4 w-4 ${k.revoked ? "text-muted-foreground" : "text-primary"}`} />
-                  <div><div className="font-medium">{k.name}</div><div className="font-mono text-xs text-muted-foreground">{k.prefix}…</div></div>
+              <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div>
+                  <p className="font-medium">{k.name}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{k.prefix}…</p>
                 </div>
-                <div className="flex items-center gap-4 text-sm">
-                  <span className="font-mono text-muted-foreground">{Number(k.credits_used).toLocaleString()} used</span>
-                  {k.revoked ? <span className="text-xs text-muted-foreground">Revoked</span> : (
+                <div className="flex items-center gap-4">
+                  <span className="font-mono text-xs tabular text-muted-foreground">{fmt((k as any).tokens_used ?? (k as any).credits_used ?? 0)} used</span>
+                  {k.revoked ? <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">Revoked</span> : (
                     <AlertDialog>
                       <AlertDialogTrigger asChild><Button size="sm" variant="ghost" className="text-destructive">Revoke</Button></AlertDialogTrigger>
                       <AlertDialogContent>
-                        <AlertDialogHeader><AlertDialogTitle>Revoke "{k.name}"?</AlertDialogTitle><AlertDialogDescription>Apps using {k.prefix}… will stop working immediately. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
+                        <AlertDialogHeader><AlertDialogTitle>Revoke "{k.name}"?</AlertDialogTitle><AlertDialogDescription>Apps using {k.prefix}… stop working immediately. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
                         <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={async () => { await revokeFn({ data: { id: k.id } }); qc.invalidateQueries({ queryKey: ["dashboard"] }); }}>Revoke</AlertDialogAction></AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
@@ -115,15 +161,22 @@ function Dashboard() {
           </div>
         </section>
 
-        <section className="rounded-3xl glass p-8 shadow-card">
-          <h2 className="text-2xl font-bold">Recent API calls</h2>
+        <section className="mt-8 border border-border bg-card p-6 md:p-8">
+          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Usage</p>
+          <h2 className="mt-2 font-display text-2xl font-bold uppercase">Recent API calls</h2>
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-muted-foreground"><tr><th className="pb-3 font-medium">Model</th><th className="pb-3 font-medium">Cost</th><th className="pb-3 font-medium">When</th></tr></thead>
-              <tbody className="divide-y">
-                {data.usage.length === 0 && <tr><td colSpan={3} className="py-4 text-muted-foreground">No calls yet — see the <Link to="/docs" className="text-primary underline">docs</Link>.</td></tr>}
+            <table className="w-full text-left text-sm">
+              <thead className="border-y border-border font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                <tr><th className="py-3 font-normal">Model</th><th className="py-3 font-normal">Cost</th><th className="py-3 font-normal">When</th></tr>
+              </thead>
+              <tbody className="divide-y border-b border-border">
+                {data.usage.length === 0 && <tr><td colSpan={3} className="py-5 text-muted-foreground">No calls yet. See the <Link to="/docs" className="text-primary underline">docs</Link>.</td></tr>}
                 {data.usage.map((u) => (
-                  <tr key={u.id}><td className="py-3 font-mono">{u.model}</td><td className="py-3 font-mono">{u.cost}</td><td className="py-3 text-muted-foreground">{new Date(u.created_at).toLocaleString()}</td></tr>
+                  <tr key={u.id}>
+                    <td className="py-3 font-mono text-xs">{u.model}</td>
+                    <td className="py-3 font-mono text-xs tabular">{fmt((u as any).cost_tokens ?? (u as any).cost ?? 0)} TK</td>
+                    <td className="py-3 text-xs text-muted-foreground">{new Date(u.created_at).toLocaleString()}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>

@@ -33,6 +33,10 @@ export class Ledger extends DurableObject {
   tx(fn) {
     return this.ctx.storage.transactionSync(fn);
   }
+  ensureColumn(table, column, ddl) {
+    const cols = this.q(`PRAGMA table_info(${table})`);
+    if (!cols.some((c) => c.name === column)) this.run(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
 
   migrate() {
     const stmts = [
@@ -81,8 +85,68 @@ export class Ledger extends DurableObject {
       )`,
       `CREATE INDEX IF NOT EXISTS au_user ON api_usage(user_id, created_at)`,
       `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`,
+      `CREATE TABLE IF NOT EXISTS rate_limits (
+        bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0,
+        reset_at TEXT, updated_at TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS system_events (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, detail TEXT, created_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS se_created ON system_events(created_at)`,
+      `CREATE TABLE IF NOT EXISTS admin_audit (
+        id TEXT PRIMARY KEY, actor TEXT, action TEXT NOT NULL, detail TEXT, created_at TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS agent_runs (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, model TEXT,
+        source TEXT, prompt TEXT, output TEXT, error TEXT, insights INTEGER DEFAULT 0,
+        tokens INTEGER DEFAULT 0, duration_ms INTEGER DEFAULT 0,
+        created_at TEXT, finished_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS ar_created ON agent_runs(created_at)`,
+      `CREATE TABLE IF NOT EXISTS agent_insights (
+        id TEXT PRIMARY KEY, run_id TEXT, severity TEXT, category TEXT, title TEXT,
+        detail TEXT, recommendation TEXT, action TEXT, status TEXT DEFAULT 'open',
+        created_at TEXT, applied_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_created ON agent_insights(created_at)`,
+      `CREATE TABLE IF NOT EXISTS agent_snapshots (
+        id TEXT PRIMARY KEY, captured_at TEXT, payload TEXT
+      )`,
     ];
     for (const s of stmts) this.run(s);
+
+    // Columns added after the first deploy. `ALTER TABLE ... ADD COLUMN` is not
+    // idempotent in SQLite, so only add what is missing.
+    const added = [
+      ["users", "test_account", "test_account INTEGER NOT NULL DEFAULT 0"],
+      ["users", "invite_code", "invite_code TEXT"],
+      ["users", "invited_by", "invited_by TEXT"],
+      ["users", "invite_claimed_at", "invite_claimed_at TEXT"],
+      ["watch_sessions", "nonce", "nonce TEXT"],
+      ["watch_sessions", "beats", "beats INTEGER NOT NULL DEFAULT 0"],
+      ["watch_sessions", "watched_ms", "watched_ms INTEGER NOT NULL DEFAULT 0"],
+      ["watch_sessions", "required_ms", "required_ms INTEGER NOT NULL DEFAULT 60000"],
+      ["watch_sessions", "last_beat_at", "last_beat_at TEXT"],
+      ["watch_sessions", "last_seq", "last_seq INTEGER NOT NULL DEFAULT 0"],
+      ["watch_sessions", "interactions", "interactions INTEGER NOT NULL DEFAULT 0"],
+      ["watch_sessions", "completed", "completed INTEGER NOT NULL DEFAULT 0"],
+      ["watch_sessions", "device_hash", "device_hash TEXT"],
+      ["watch_sessions", "ip_hash", "ip_hash TEXT"],
+      ["watch_sessions", "signals", "signals TEXT"],
+      ["watch_sessions", "expires_at", "expires_at TEXT"],
+      ["api_usage", "request_id", "request_id TEXT"],
+      ["api_usage", "refunded", "refunded INTEGER NOT NULL DEFAULT 0"],
+      ["api_usage", "tokens_in", "tokens_in INTEGER NOT NULL DEFAULT 0"],
+      ["api_usage", "tokens_out", "tokens_out INTEGER NOT NULL DEFAULT 0"],
+      ["api_usage", "latency_ms", "latency_ms INTEGER NOT NULL DEFAULT 0"],
+      ["credit_log", "session_id", "session_id TEXT"],
+      ["credit_log", "watched_ms", "watched_ms INTEGER NOT NULL DEFAULT 0"],
+    ];
+    for (const [table, column, ddl] of added) this.ensureColumn(table, column, ddl);
+    this.run(`CREATE INDEX IF NOT EXISTS ws_nonce ON watch_sessions(nonce)`);
+    this.run(`CREATE INDEX IF NOT EXISTS cl_ad ON credit_log(user_id, ad_id)`);
+    this.run(`CREATE UNIQUE INDEX IF NOT EXISTS au_request ON api_usage(key_id, request_id) WHERE request_id IS NOT NULL`);
+    this.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_invite_code ON users(invite_code) WHERE invite_code IS NOT NULL`);
     this.run(
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('sponsor_every_n','3',?)`,
       nowIso(),
@@ -91,6 +155,18 @@ export class Ledger extends DurableObject {
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('last_x_sync','0',?)`,
       nowIso(),
     );
+    const defaults = [
+      ["agent_enabled", "1"],
+      ["agent_cadence_minutes", "15"],
+      ["agent_model", "opencode/big-pickle"],
+      ["agent_last_run_at", "0"],
+      ["agent_next_run_at", "0"],
+      ["agent_last_error", ""],
+      ["agent_ticks", "0"],
+    ];
+    for (const [key, value] of defaults) {
+      this.run(`INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?,?,?)`, key, value, nowIso());
+    }
   }
 
   seed() {
@@ -144,6 +220,8 @@ export class Ledger extends DurableObject {
       block_reason: u.block_reason,
       country: u.country,
       is_vpn: !!u.is_vpn,
+      test_account: !!u.test_account,
+      invite_code: u.invite_code ?? null,
       created_at: u.created_at,
       last_seen_at: u.last_seen_at,
     };
@@ -157,6 +235,111 @@ export class Ledger extends DurableObject {
     return list.includes(String(email ?? "").toLowerCase());
   }
 
+  inviteCodeFor(id) {
+    const raw = String(id ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    return ("VT" + raw.slice(0, 10)).padEnd(10, "X").slice(0, 12);
+  }
+
+  ensureInviteCode(userId) {
+    const u = this.userById(userId);
+    if (!u) return null;
+    if (u.invite_code) return u.invite_code;
+    const base = this.inviteCodeFor(u.id);
+    const candidates = [base, base.slice(0, 10) + "2", base.slice(0, 10) + "3"];
+    for (const code of candidates) {
+      try {
+        this.run(`UPDATE users SET invite_code = ? WHERE id = ? AND invite_code IS NULL`, code, userId);
+        const fresh = this.userById(userId);
+        if (fresh?.invite_code) return fresh.invite_code;
+      } catch { /* collision, try next */ }
+    }
+    const fallback = "VT" + crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
+    this.run(`UPDATE users SET invite_code = ? WHERE id = ? AND invite_code IS NULL`, fallback, userId);
+    return this.userById(userId)?.invite_code ?? fallback;
+  }
+
+  claimInvite(p) {
+    return this.tx(() => {
+      const user = this.userById(p.userId);
+      if (!user) return { ok: false, error: "NO_USER" };
+      if (user.invited_by || user.invite_claimed_at) return { ok: true, already: true };
+      const code = String(p.code ?? "").trim().toUpperCase();
+      if (!code) return { ok: false, error: "MISSING_CODE" };
+      const inviter = this.one(`SELECT * FROM users WHERE invite_code = ?`, code);
+      if (!inviter) return { ok: false, error: "INVALID_CODE" };
+      if (inviter.id === user.id) return { ok: false, error: "SELF_INVITE" };
+      if (user.test_account || inviter.test_account) return { ok: false, error: "TEST_ACCOUNT" };
+      // Abuse guard: don't reward if same device/ip already linked.
+      const shared = this.one(
+        `SELECT 1 AS ok FROM fingerprints a JOIN fingerprints b
+         WHERE a.user_id = ? AND b.user_id = ?
+           AND ((a.device_hash IS NOT NULL AND a.device_hash = b.device_hash)
+             OR (a.ip_hash IS NOT NULL AND a.ip_hash = b.ip_hash)) LIMIT 1`,
+        user.id, inviter.id,
+      );
+      if (shared) {
+        this.logEvent({ kind: "invite_blocked", detail: `invite blocked shared device/ip inviter=${inviter.id} invited=${user.id}` });
+        return { ok: false, error: "NOT_ELIGIBLE" };
+      }
+      const existing = this.one(`SELECT id FROM referrals WHERE invited_id = ?`, user.id);
+      if (existing) return { ok: true, already: true };
+      const reward = Math.max(0, Math.min(1_000_000, Number(p.rewardTokens ?? 25000)));
+      const now = nowIso();
+      this.run(
+        `INSERT OR IGNORE INTO referrals (id, inviter_id, invited_id, reward_tokens, created_at) VALUES (?,?,?,?,?)`,
+        rid("ref"), inviter.id, user.id, reward, now,
+      );
+      const inserted = this.one(`SELECT id FROM referrals WHERE invited_id = ?`, user.id);
+      if (!inserted) return { ok: true, already: true };
+      this.run(`UPDATE users SET invited_by = ?, invite_claimed_at = ? WHERE id = ?`, inviter.id, now, user.id);
+      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, user.id);
+      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, inviter.id);
+      this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
+        rid("cred"), user.id, "invite_bonus", reward, now);
+      this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
+        rid("cred"), inviter.id, "invite_bonus", reward, now);
+      this.logEvent({ kind: "invite_claimed", detail: `inviter=${inviter.id} invited=${user.id} reward=${reward}` });
+      return { ok: true, reward };
+    });
+  }
+
+  /**
+   * Fixed-window rate limiter kept inside the same serialized Durable Object
+   * as the credits, so two isolates can never race past the limit.
+   */
+  rate(p) {
+    const bucket = String(p.bucket ?? "").slice(0, 160);
+    const limit = Math.max(1, Number(p.limit) || 60);
+    const windowMs = Math.max(1000, Number(p.windowMs) || 60_000);
+    if (!bucket) return { ok: false, retryAfter: 60 };
+    return this.tx(() => {
+      const now = Date.now();
+      const row = this.one(`SELECT hits, reset_at FROM rate_limits WHERE bucket = ?`, bucket);
+      const reset = row?.reset_at ? Date.parse(row.reset_at) : 0;
+      if (!row || !reset || reset <= now) {
+        this.run(
+          `INSERT INTO rate_limits (bucket, hits, reset_at, updated_at) VALUES (?,?,?,?)
+           ON CONFLICT(bucket) DO UPDATE SET hits = 1, reset_at = excluded.reset_at, updated_at = excluded.updated_at`,
+          bucket, 1, new Date(now + windowMs).toISOString(), nowIso(),
+        );
+        return { ok: true, remaining: limit - 1, retryAfter: 0 };
+      }
+      const hits = Number(row.hits);
+      if (hits >= limit) return { ok: false, remaining: 0, retryAfter: Math.max(1, Math.ceil((reset - now) / 1000)) };
+      this.run(`UPDATE rate_limits SET hits = hits + 1, updated_at = ? WHERE bucket = ?`, nowIso(), bucket);
+      return { ok: true, remaining: Math.max(0, limit - hits - 1), retryAfter: 0 };
+    });
+  }
+
+  logEvent(p) {
+    const kind = String(p.kind ?? "event").slice(0, 80);
+    const detail = String(p.detail ?? "").slice(0, 2000) || null;
+    this.run(`INSERT INTO system_events (id, kind, detail, created_at) VALUES (?,?,?,?)`, rid("ev"), kind, detail, nowIso());
+    // Keep the event table bounded.
+    this.run(`DELETE FROM system_events WHERE id IN (SELECT id FROM system_events ORDER BY created_at DESC LIMIT -1 OFFSET 5000)`);
+    return { ok: true };
+  }
+
   /**
    * Records the network + hardware signature behind an account and blocks the
    * account if the same device or IP already belongs to an older account.
@@ -165,6 +348,8 @@ export class Ledger extends DurableObject {
   recordFingerprint(userId, fp) {
     const u = this.userById(userId);
     if (!u) return { blocked: false, reason: null, vpn: false, first: true };
+    // Internal smoke-test accounts never participate in device/IP matching.
+    if (u.test_account) return { blocked: false, reason: null, vpn: false, first: false };
     const isVpn = !!fp?.isVpn;
     this.run(`UPDATE users SET last_seen_at = ? WHERE id = ?`, nowIso(), userId);
     if (isVpn) {
@@ -241,19 +426,25 @@ export class Ledger extends DurableObject {
     if (!email || !sub) throw new Error("Missing Google identity");
     let user = this.one(`SELECT * FROM users WHERE google_sub = ?`, sub);
     let created = false;
+    let inviteClaimed = null;
     if (!user) {
       user = this.one(`SELECT * FROM users WHERE email = ?`, email);
       if (user) {
         if (!user.google_sub) this.run(`UPDATE users SET google_sub = ? WHERE id = ?`, sub, user.id);
       } else {
         const id = rid("u");
+        const signupBonus = Math.max(0, Math.min(1_000_000, Number(p.signupBonusTokens ?? 0)));
         this.run(
           `INSERT INTO users (id, google_sub, email, display_name, avatar_url, credits, ads_watched, blocked, country, created_at, last_seen_at)
-           VALUES (?,?,?,?,?,0,0,0,?,?,?)`,
-          id, sub, email, p.name ?? email.split("@")[0], p.picture ?? null, p.country ?? null, nowIso(), nowIso(),
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          id, sub, email, p.name ?? email.split("@")[0], p.picture ?? null, signupBonus, 0, 0, p.country ?? null, nowIso(), nowIso(),
         );
         user = this.userById(id);
         created = true;
+        if (signupBonus > 0) {
+          this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
+            rid("cred"), id, "signup_bonus", signupBonus, nowIso());
+        }
       }
     }
     if (!created) {
@@ -265,7 +456,12 @@ export class Ledger extends DurableObject {
         user.id,
       );
     }
+    this.ensureInviteCode(user.id);
     const fp = this.recordFingerprint(user.id, p.fp ?? {});
+    // Claim invite only on a fresh account, when not blocked/vpn and not same device.
+    if (created && p.inviteCode && !fp.blocked && !fp.vpn) {
+      inviteClaimed = this.claimInvite({ userId: user.id, code: p.inviteCode, rewardTokens: p.inviteRewardTokens });
+    }
     const fresh = this.userById(user.id);
     return {
       user: this.publicUser(fresh),
@@ -274,6 +470,7 @@ export class Ledger extends DurableObject {
       blocked: fp.blocked,
       reason: fp.reason,
       vpn: fp.vpn,
+      inviteClaimed,
     };
   }
 
@@ -338,22 +535,119 @@ export class Ledger extends DurableObject {
     };
   }
 
+  /**
+   * Automation signals are advisory (a determined attacker can spoof them) but
+   * they make browser automation and headless replay fail cheaply. The real
+   * protection is that credits only move after server-observed watch progress.
+   */
+  looksAutomated(signals) {
+    if (!signals || typeof signals !== "object") return null;
+    const s = signals;
+    if (s.webdriver === true) return "webdriver";
+    if (s.headless === true) return "headless";
+    const ua = String(s.ua ?? "").toLowerCase();
+    if (/headless|phantomjs|puppeteer|playwright|selenium|electron\/|jsdom|node-fetch/.test(ua)) return "automation-ua";
+    if (typeof s.webdriver === "string" && s.webdriver === "true") return "webdriver";
+    return null;
+  }
+
+  requiredBeats(requiredMs) {
+    return Math.max(10, Math.ceil((Number(requiredMs) / 1000) * 0.4));
+  }
+
   startWatch(p) {
     const u = this.userById(p.userId);
     if (!u) return { ok: false, error: "SESSION_NOT_FOUND" };
     if (u.blocked) return { ok: false, error: "BLOCKED" };
+    const automated = this.looksAutomated(p.signals);
+    if (automated) {
+      this.logEvent({ kind: "automation", detail: `${u.email} startWatch: ${automated}` });
+      return { ok: false, error: "AUTOMATION" };
+    }
     const ad = this.one(`SELECT id, active, max_views_per_user, sponsored FROM ads WHERE id = ?`, p.adId);
     if (!ad || !ad.active) return { ok: false, error: "AD_NOT_FOUND" };
+    if (!ad.sponsored) {
+      const credited = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? LIMIT 1`, p.userId, ad.id);
+      if (credited) return { ok: false, error: "ALREADY_CREDITED" };
+    }
+    const rl = this.rate({ bucket: `watch:${p.userId}`, limit: 20, windowMs: 60_000 });
+    if (!rl.ok) return { ok: false, error: "RATE_LIMIT" };
     const starts = this.one(
       `SELECT COUNT(*) AS n FROM watch_sessions WHERE user_id = ? AND started_at >= ?`,
       p.userId,
       new Date(Date.now() - 864e5).toISOString(),
     );
     if (Number(starts?.n ?? 0) >= 200) return { ok: false, error: "RATE_LIMIT" };
+    const now = Date.now();
+    const requiredMs = Math.max(10_000, Math.min(300_000, Number(p.minSeconds ?? 60) * 1000));
     const id = rid("ws");
-    this.run(`INSERT INTO watch_sessions (id, user_id, ad_id, started_at, claimed) VALUES (?,?,?,?,0)`, id, p.userId, p.adId, nowIso());
-    this.run(`UPDATE ads SET impressions = impressions + 1 WHERE id = ?`, p.adId);
-    return { ok: true, sessionId: id, startedAt: nowIso() };
+    const nonce = crypto.randomUUID();
+    this.run(
+      `INSERT INTO watch_sessions
+        (id, user_id, ad_id, started_at, claimed, nonce, beats, watched_ms, required_ms, last_beat_at, last_seq, interactions, completed, device_hash, ip_hash, signals, expires_at)
+       VALUES (?,?,?,?,0,?,0,0,?,NULL,0,0,0,?,?,?,?)`,
+      id, p.userId, ad.id, new Date(now).toISOString(), nonce, requiredMs,
+      p.deviceHash ?? null, p.ipHash ?? null,
+      p.signals ? JSON.stringify(p.signals).slice(0, 2000) : null,
+      new Date(now + 30 * 60 * 1000).toISOString(),
+    );
+    this.run(`UPDATE ads SET impressions = impressions + 1 WHERE id = ?`, ad.id);
+    return {
+      ok: true,
+      sessionId: id,
+      nonce,
+      startedAt: new Date(now).toISOString(),
+      serverTime: now,
+      requiredMs,
+      minBeats: this.requiredBeats(requiredMs),
+    };
+  }
+
+  heartbeat(p) {
+    return this.tx(() => {
+      const u = this.userById(p.userId);
+      if (!u) return { ok: false, error: "SESSION_NOT_FOUND" };
+      if (u.blocked) return { ok: false, error: "BLOCKED", reason: u.block_reason };
+      const s = this.one(`SELECT * FROM watch_sessions WHERE id = ? AND user_id = ?`, p.sessionId, p.userId);
+      if (!s) return { ok: false, error: "SESSION_NOT_FOUND" };
+      if (Number(s.claimed)) return { ok: false, error: "ALREADY_CLAIMED" };
+      const now = Date.now();
+      if (s.expires_at && Date.parse(s.expires_at) < now) return { ok: false, error: "EXPIRED" };
+      if (!s.nonce || String(p.nonce ?? "") !== String(s.nonce)) return { ok: false, error: "BAD_NONCE" };
+      const automated = this.looksAutomated(p.signals);
+      if (automated) {
+        this.logEvent({ kind: "automation", detail: `${u.email} heartbeat: ${automated}` });
+        return { ok: false, error: "AUTOMATION" };
+      }
+      const seq = Math.floor(Number(p.seq));
+      if (!Number.isFinite(seq) || seq <= Number(s.last_seq)) return { ok: false, error: "REPLAY" };
+      const started = Date.parse(s.started_at);
+      const last = s.last_beat_at ? Date.parse(s.last_beat_at) : started;
+      // A heartbeat can never credit more than 2s, so a 60s ad needs at least
+      // ~30 real beats. A single "I watched it all" request cannot skip ahead.
+      const delta = Math.max(0, Math.min(2000, now - last));
+      const active = p.visible !== false && p.focused !== false && p.playing !== false;
+      let watched = Number(s.watched_ms) + (active ? delta : 0);
+      watched = Math.min(watched, Math.max(0, now - started));
+      const beats = Number(s.beats) + 1;
+      const interactions = Number(s.interactions) + Math.max(0, Math.min(1000, Number(p.interactions ?? 0)));
+      const requiredMs = Number(s.required_ms ?? 60000);
+      const minBeats = this.requiredBeats(requiredMs);
+      const completed = watched >= requiredMs - 500 && beats >= minBeats;
+      this.run(
+        `UPDATE watch_sessions SET beats = ?, watched_ms = ?, last_beat_at = ?, last_seq = ?, interactions = ?, completed = ? WHERE id = ?`,
+        beats, Math.floor(watched), new Date(now).toISOString(), seq, interactions, bit(completed), s.id,
+      );
+      return {
+        ok: true,
+        watchedMs: Math.floor(watched),
+        leftMs: Math.max(0, requiredMs - Math.floor(watched)),
+        beats,
+        minBeats,
+        completed,
+        serverTime: now,
+      };
+    });
   }
 
   claim(p) {
@@ -364,23 +658,37 @@ export class Ledger extends DurableObject {
       const s = this.one(`SELECT * FROM watch_sessions WHERE id = ? AND user_id = ?`, p.sessionId, p.userId);
       if (!s) return { ok: false, error: "SESSION_NOT_FOUND" };
       if (Number(s.claimed)) return { ok: false, error: "ALREADY_CLAIMED" };
-      const elapsed = (Date.now() - new Date(s.started_at).getTime()) / 1000;
-      if (elapsed + 1.5 < Number(p.minSeconds)) return { ok: false, error: "TOO_FAST", left: Math.ceil(Number(p.minSeconds) - elapsed) };
+      if (!s.nonce || String(p.nonce ?? "") !== String(s.nonce)) return { ok: false, error: "BAD_NONCE" };
+      const requiredMs = Number(s.required_ms ?? Number(p.minSeconds ?? 60) * 1000);
+      const watched = Number(s.watched_ms ?? 0);
+      const beats = Number(s.beats ?? 0);
+      const minBeats = this.requiredBeats(requiredMs);
+      if (watched + 750 < requiredMs) {
+        return { ok: false, error: "TOO_FAST", left: Math.ceil((requiredMs - watched) / 1000) };
+      }
+      if (beats < minBeats) {
+        return { ok: false, error: "TOO_FAST", left: Math.ceil((requiredMs - watched) / 1000) };
+      }
+      const ad = this.one(`SELECT id, sponsored FROM ads WHERE id = ?`, s.ad_id);
+      if (ad && !ad.sponsored) {
+        const already = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? LIMIT 1`, p.userId, ad.id);
+        if (already) return { ok: false, error: "ALREADY_CREDITED" };
+      }
       const claimedToday = this.one(
         `SELECT COUNT(*) AS n FROM credit_log WHERE user_id = ? AND created_at >= ?`,
         p.userId,
         today(),
       );
       if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 50)) return { ok: false, error: "DAILY_LIMIT" };
-      const reward = Number(p.reward ?? 1000);
-      this.run(`UPDATE watch_sessions SET claimed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
+      const reward = Math.max(0, Math.min(10_000, Number(p.reward ?? 1000)));
+      this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
         `UPDATE users SET credits = credits + ?, ads_watched = ads_watched + 1, last_seen_at = ? WHERE id = ?`,
         reward, nowIso(), p.userId,
       );
       this.run(
-        `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, created_at) VALUES (?,?,?,?,?,?)`,
-        rid("cl"), p.userId, s.ad_id, reward, p.text ?? null, nowIso(),
+        `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+        rid("cl"), p.userId, s.ad_id, reward, p.text ?? null, s.id, Math.floor(watched), nowIso(),
       );
       const fresh = this.userById(p.userId);
       return { ok: true, total: Number(fresh.credits), reward, adsWatched: Number(fresh.ads_watched) };
@@ -389,7 +697,7 @@ export class Ledger extends DurableObject {
 
   sessionInfo(p) {
     const s = this.one(
-      `SELECT s.id, s.ad_id, s.started_at, s.claimed, a.company, a.description
+      `SELECT s.id, s.ad_id, s.started_at, s.claimed, s.watched_ms, s.required_ms, s.beats, a.company, a.description
        FROM watch_sessions s LEFT JOIN ads a ON a.id = s.ad_id
        WHERE s.id = ? AND s.user_id = ?`,
       p.sessionId,
@@ -402,17 +710,24 @@ export class Ledger extends DurableObject {
       description: s.description,
       startedAt: s.started_at,
       claimed: !!s.claimed,
+      watchedMs: Number(s.watched_ms ?? 0),
+      requiredMs: Number(s.required_ms ?? 60000),
+      beats: Number(s.beats ?? 0),
     };
   }
 
-  dashboard(userId) {    const u = this.userById(userId);
+  dashboard(userId) {
+    const u = this.userById(userId);
     if (!u) return null;
+    this.ensureInviteCode(userId);
+    const fresh = this.userById(userId);
     const keys = this.q(
       `SELECT id, name, prefix, credits_used, last_used_at, revoked, created_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC`,
       userId,
     );
     const usage = this.q(
-      `SELECT id, model, cost, created_at FROM api_usage WHERE user_id = ? ORDER BY created_at DESC LIMIT 25`,
+      `SELECT id, model, cost, refunded, tokens_in, tokens_out, latency_ms, created_at
+       FROM api_usage WHERE user_id = ? ORDER BY created_at DESC LIMIT 25`,
       userId,
     );
     const earnings = this.q(
@@ -420,12 +735,35 @@ export class Ledger extends DurableObject {
        WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 10`,
       userId,
     );
+    const invited = this.q(
+      `SELECT r.created_at, r.reward_tokens, u.display_name, u.email
+       FROM referrals r LEFT JOIN users u ON u.id = r.invited_id
+       WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 20`,
+      userId,
+    );
     return {
-      profile: this.publicUser(u),
-      keys: keys.map((k) => ({ ...k, revoked: !!k.revoked, credits_used: Number(k.credits_used) })),
-      usage: usage.map((x) => ({ ...x, cost: Number(x.cost) })),
-      earnings: earnings.map((x) => ({ ...x, credits: Number(x.credits) })),
-      isAdmin: this.isAdmin(u.email),
+      profile: this.publicUser(fresh),
+      invite: {
+        code: fresh?.invite_code ?? null,
+        invitedCount: invited.length,
+        earnedTokens: invited.reduce((a, r) => a + Number(r.reward_tokens ?? 0), 0),
+        invited: invited.map((r) => ({
+          name: r.display_name || (String(r.email ?? "").split("@")[0] || "User"),
+          created_at: r.created_at,
+          reward_tokens: Number(r.reward_tokens ?? 0),
+        })),
+      },
+      keys: keys.map((k) => ({ ...k, revoked: !!k.revoked, tokens_used: Number(k.credits_used) })),
+      usage: usage.map((x) => ({
+        ...x,
+        cost_tokens: Number(x.cost),
+        refunded: !!x.refunded,
+        tokens_in: Number(x.tokens_in ?? 0),
+        tokens_out: Number(x.tokens_out ?? 0),
+        latency_ms: Number(x.latency_ms ?? 0),
+      })),
+      earnings: earnings.map((x) => ({ ...x, tokens: Number(x.credits) })),
+      isAdmin: this.isAdmin(fresh.email),
     };
   }
 
@@ -456,33 +794,131 @@ export class Ledger extends DurableObject {
       const u = this.userById(p.userId);
       if (!u) return { ok: false, error: "NO_USER" };
       if (u.blocked) return { ok: false, error: "BLOCKED" };
-      const cost = Number(p.cost);
+      const cost = Math.ceil(Number(p.cost));
+      if (!Number.isFinite(cost) || cost < 0 || cost > 5_000_000) return { ok: false, error: "BAD_COST" };
+      if (p.keyId) {
+        const key = this.one(`SELECT id, user_id, revoked FROM api_keys WHERE id = ?`, p.keyId);
+        if (!key || key.user_id !== p.userId || key.revoked) return { ok: false, error: "BAD_KEY" };
+      }
+      const requestId = p.requestId ? String(p.requestId).slice(0, 160) : null;
+      if (requestId && p.keyId) {
+        const prior = this.one(
+          `SELECT id, refunded FROM api_usage WHERE key_id = ? AND request_id = ?`,
+          p.keyId,
+          requestId,
+        );
+        if (prior) {
+          return { ok: true, remaining: Number(u.credits), usageId: prior.id, duplicate: true, refunded: !!prior.refunded };
+        }
+      }
       if (Number(u.credits) < cost) return { ok: false, error: "INSUFFICIENT", balance: Number(u.credits) };
       const usageId = rid("usage");
       this.run(`UPDATE users SET credits = credits - ? WHERE id = ?`, cost, p.userId);
       this.run(
-        `INSERT INTO api_usage (id, user_id, key_id, model, cost, created_at) VALUES (?,?,?,?,?,?)`,
-        usageId, p.userId, p.keyId ?? null, p.model, cost, nowIso(),
+        `INSERT INTO api_usage (id, user_id, key_id, model, cost, request_id, created_at) VALUES (?,?,?,?,?,?,?)`,
+        usageId, p.userId, p.keyId ?? null, String(p.model ?? "").slice(0, 120), cost, requestId, nowIso(),
       );
-      this.run(
-        `UPDATE api_keys SET credits_used = credits_used + ?, last_used_at = ? WHERE id = ?`,
-        cost, nowIso(), p.keyId ?? "",
-      );
-      return { ok: true, remaining: Number(u.credits) - cost, usageId };
+      if (p.keyId) {
+        this.run(
+          `UPDATE api_keys SET credits_used = credits_used + ?, last_used_at = ? WHERE id = ?`,
+          cost, nowIso(), p.keyId,
+        );
+      }
+      return { ok: true, remaining: Number(u.credits) - cost, usageId, reserved: cost };
     });
   }
 
   refund(p) {
     return this.tx(() => {
       const row = this.one(`SELECT * FROM api_usage WHERE id = ?`, p.usageId);
-      if (!row) return { ok: false };
-      this.run(`DELETE FROM api_usage WHERE id = ?`, p.usageId);
+      if (!row) return { ok: false, error: "NOT_FOUND" };
+      if (Number(row.refunded)) return { ok: true, already: true };
+      this.run(
+        `UPDATE api_usage SET refunded = 1, tokens_in = ?, tokens_out = ?, latency_ms = ? WHERE id = ?`,
+        Math.max(0, Number(p.tokensIn ?? row.tokens_in ?? 0)),
+        Math.max(0, Number(p.tokensOut ?? row.tokens_out ?? 0)),
+        Math.max(0, Number(p.latencyMs ?? row.latency_ms ?? 0)),
+        p.usageId,
+      );
       this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, Number(row.cost), row.user_id);
       if (row.key_id) {
         this.run(`UPDATE api_keys SET credits_used = MAX(0, credits_used - ?) WHERE id = ?`, Number(row.cost), row.key_id);
       }
       return { ok: true };
     });
+  }
+
+  recordUsage(p) {
+    return this.tx(() => {
+      if (!p.usageId) return { ok: false };
+      const row = this.one(`SELECT * FROM api_usage WHERE id = ?`, p.usageId);
+      if (!row) return { ok: false, error: "NOT_FOUND" };
+      const tokensIn = Math.max(0, Number(p.tokensIn ?? 0));
+      const tokensOut = Math.max(0, Number(p.tokensOut ?? 0));
+      const latencyMs = Math.max(0, Number(p.latencyMs ?? 0));
+      let cost = Number(row.cost);
+      if (p.cost !== undefined && p.cost !== null && !Number(row.refunded)) {
+        const next = Math.ceil(Number(p.cost));
+        if (Number.isFinite(next) && next >= 0 && next <= 5_000_000 && next !== cost) {
+          const delta = next - cost; // positive means charge more
+          const u = this.one(`SELECT credits FROM users WHERE id = ?`, row.user_id);
+          if (u) {
+            if (delta > 0) {
+              const charge = Math.min(delta, Number(u.credits));
+              if (charge > 0) {
+                this.run(`UPDATE users SET credits = credits - ? WHERE id = ?`, charge, row.user_id);
+                if (row.key_id) this.run(`UPDATE api_keys SET credits_used = credits_used + ? WHERE id = ?`, charge, row.key_id);
+                cost += charge;
+              }
+            } else if (delta < 0) {
+              const refundAmt = Math.min(-delta, cost);
+              if (refundAmt > 0) {
+                this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, refundAmt, row.user_id);
+                if (row.key_id) this.run(`UPDATE api_keys SET credits_used = MAX(0, credits_used - ?) WHERE id = ?`, refundAmt, row.key_id);
+                cost -= refundAmt;
+              }
+            }
+          }
+        }
+      }
+      this.run(
+        `UPDATE api_usage SET tokens_in = ?, tokens_out = ?, latency_ms = ?, cost = ? WHERE id = ?`,
+        tokensIn, tokensOut, latencyMs, cost, p.usageId,
+      );
+      return { ok: true, cost };
+    });
+  }
+
+  refund(p) {
+    return this.tx(() => {
+      const row = this.one(`SELECT * FROM api_usage WHERE id = ?`, p.usageId);
+      if (!row) return { ok: false, error: "NOT_FOUND" };
+      if (Number(row.refunded)) return { ok: true, already: true };
+      this.run(
+        `UPDATE api_usage SET refunded = 1, tokens_in = ?, tokens_out = ?, latency_ms = ? WHERE id = ?`,
+        Math.max(0, Number(p.tokensIn ?? row.tokens_in ?? 0)),
+        Math.max(0, Number(p.tokensOut ?? row.tokens_out ?? 0)),
+        Math.max(0, Number(p.latencyMs ?? row.latency_ms ?? 0)),
+        p.usageId,
+      );
+      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, Number(row.cost), row.user_id);
+      if (row.key_id) {
+        this.run(`UPDATE api_keys SET credits_used = MAX(0, credits_used - ?) WHERE id = ?`, Number(row.cost), row.key_id);
+      }
+      return { ok: true };
+    });
+  }
+
+  recordUsage(p) {
+    if (!p.usageId) return { ok: false };
+    this.run(
+      `UPDATE api_usage SET tokens_in = ?, tokens_out = ?, latency_ms = ? WHERE id = ? AND refunded = 0`,
+      Math.max(0, Number(p.tokensIn ?? 0)),
+      Math.max(0, Number(p.tokensOut ?? 0)),
+      Math.max(0, Number(p.latencyMs ?? 0)),
+      p.usageId,
+    );
+    return { ok: true };
   }
 
   adminData() {
@@ -522,7 +958,7 @@ export class Ledger extends DurableObject {
         blocked: users.filter((u) => u.blocked).length,
         creditsOutstanding: users.reduce((a, u) => a + Number(u.credits), 0),
         adsWatched: users.reduce((a, u) => a + Number(u.ads_watched), 0),
-        apiCalls: usage.length,
+        apiCalls: usage.filter((u) => !Number(u.refunded)).length,
         ads: ads.filter((a) => a.active).length,
         vpnHits: fps.filter((f) => f.is_vpn).length,
       },
@@ -541,7 +977,7 @@ export class Ledger extends DurableObject {
           amount: Number(c.credits),
           at: c.created_at,
         })),
-        ...usage.map((u) => ({
+        ...usage.filter((u) => !Number(u.refunded)).map((u) => ({
           id: u.id,
           kind: "api",
           email: emailOf.get(u.user_id) ?? u.user_id,
@@ -566,6 +1002,13 @@ export class Ledger extends DurableObject {
     };
   }
 
+  audit(actor, action, detail) {
+    this.run(
+      `INSERT INTO admin_audit (id, actor, action, detail, created_at) VALUES (?,?,?,?,?)`,
+      rid("audit"), actor ?? null, String(action).slice(0, 80), detail ? JSON.stringify(detail).slice(0, 2000) : null, nowIso(),
+    );
+  }
+
   adminSetBlocked(p) {
     this.run(
       `UPDATE users SET blocked = ?, block_reason = ? WHERE id = ?`,
@@ -573,13 +1016,16 @@ export class Ledger extends DurableObject {
       p.blocked ? "Blocked by admin" : null,
       p.id,
     );
+    this.audit(p.actor, "user.block", { id: p.id, blocked: !!p.blocked });
     return { ok: true };
   }
 
   adminAdjustCredits(p) {
     const u = this.userById(p.id);
     if (!u) return { ok: false };
-    this.run(`UPDATE users SET credits = MAX(0, credits + ?) WHERE id = ?`, Number(p.delta) || 0, p.id);
+    const delta = Math.max(-1_000_000, Math.min(1_000_000, Number(p.delta) || 0));
+    this.run(`UPDATE users SET credits = MAX(0, credits + ?) WHERE id = ?`, delta, p.id);
+    this.audit(p.actor, "user.credits", { id: p.id, delta });
     return { ok: true };
   }
 
@@ -632,6 +1078,288 @@ export class Ledger extends DurableObject {
     return { added };
   }
 
+  agentConfig() {
+    return {
+      enabled: this.setting("agent_enabled", "1") === "1",
+      cadenceMinutes: Math.max(3, Math.min(180, Number(this.setting("agent_cadence_minutes", "15")) || 15)),
+      model: this.setting("agent_model", "opencode/big-pickle"),
+      lastRunAt: Number(this.setting("agent_last_run_at", "0")) || 0,
+      nextRunAt: Number(this.setting("agent_next_run_at", "0")) || 0,
+      lastError: this.setting("agent_last_error", "") || "",
+      ticks: Number(this.setting("agent_ticks", "0")) || 0,
+    };
+  }
+
+  agentSetConfig(p) {
+    if (p.enabled !== undefined) this.setSetting("agent_enabled", p.enabled ? "1" : "0");
+    if (p.cadenceMinutes !== undefined) {
+      const n = Math.max(3, Math.min(180, Number(p.cadenceMinutes) || 15));
+      this.setSetting("agent_cadence_minutes", n);
+      this.setSetting("agent_next_run_at", 0);
+    }
+    if (p.model !== undefined) this.setSetting("agent_model", String(p.model).slice(0, 120));
+    this.audit(p.actor, "agent.config", { enabled: p.enabled, cadenceMinutes: p.cadenceMinutes, model: p.model });
+    return this.agentConfig();
+  }
+
+  /** Everything the analyst needs, computed from authoritative ledger rows. */
+  agentSnapshot() {
+    const now = Date.now();
+    const h24 = new Date(now - 864e5).toISOString();
+    const d7 = new Date(now - 7 * 864e5).toISOString();
+    const d14 = new Date(now - 14 * 864e5).toISOString();
+    const n = (sql, ...params) => Number(this.one(sql, ...params)?.n ?? 0);
+    const users = n(`SELECT COUNT(*) AS n FROM users WHERE test_account = 0`);
+    const blocked = n(`SELECT COUNT(*) AS n FROM users WHERE blocked = 1 AND test_account = 0`);
+    const signups24h = n(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND test_account = 0`, h24);
+    const activeUsers24h = n(`SELECT COUNT(*) AS n FROM users WHERE last_seen_at >= ? AND test_account = 0`, h24);
+    const sessions24h = n(`SELECT COUNT(*) AS n FROM watch_sessions WHERE started_at >= ?`, h24);
+    const claims24h = n(`SELECT COUNT(*) AS n FROM credit_log WHERE created_at >= ?`, h24);
+    const creditsEarned24h = n(`SELECT COALESCE(SUM(credits),0) AS n FROM credit_log WHERE created_at >= ?`, h24);
+    const apiCalls24h = n(`SELECT COUNT(*) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, h24);
+    const creditsSpent24h = n(`SELECT COALESCE(SUM(cost),0) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, h24);
+    const apiCalls7d = n(`SELECT COUNT(*) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, d7);
+    const errors24h = n(
+      `SELECT COUNT(*) AS n FROM system_events WHERE created_at >= ? AND kind IN ('api_error','provider_error','agent_error','selftest_error')`,
+      h24,
+    );
+    const automation24h = n(`SELECT COUNT(*) AS n FROM system_events WHERE created_at >= ? AND kind = 'automation'`, h24);
+    const vpnUsers = n(`SELECT COUNT(*) AS n FROM users WHERE is_vpn = 1 AND test_account = 0`);
+    const activeKeys = n(`SELECT COUNT(*) AS n FROM api_keys WHERE revoked = 0`);
+    const activeAds = n(`SELECT COUNT(*) AS n FROM ads WHERE active = 1`);
+    const weakClaims = n(
+      `SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND (watched_ms < required_ms - 750 OR beats < 10)`,
+    );
+    const fastClaims = n(`SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND watched_ms < 60000`);
+    const duplicateDevices = n(
+      `SELECT COUNT(*) AS n FROM (SELECT device_hash FROM fingerprints WHERE device_hash IS NOT NULL GROUP BY device_hash HAVING COUNT(DISTINCT user_id) > 1)`,
+    );
+    const duplicateIps = n(
+      `SELECT COUNT(*) AS n FROM (SELECT ip_hash FROM fingerprints WHERE ip_hash IS NOT NULL GROUP BY ip_hash HAVING COUNT(DISTINCT user_id) > 1)`,
+    );
+    const topModels = this.q(
+      `SELECT model, COUNT(*) AS calls, COALESCE(SUM(cost),0) AS cost
+       FROM api_usage WHERE created_at >= ? AND refunded = 0
+       GROUP BY model ORDER BY calls DESC LIMIT 8`,
+      d7,
+    ).map((r) => ({ model: r.model, calls: Number(r.calls), cost: Number(r.cost) }));
+    const topAds = this.q(
+      `SELECT a.company, COUNT(c.id) AS views FROM credit_log c LEFT JOIN ads a ON a.id = c.ad_id
+       WHERE c.created_at >= ? GROUP BY c.ad_id ORDER BY views DESC LIMIT 8`,
+      d7,
+    ).map((r) => ({ company: r.company ?? "Unknown", views: Number(r.views) }));
+    const stalledAds = this.q(
+      `SELECT company, impressions FROM ads WHERE active = 1 AND impressions > 0
+         AND id NOT IN (SELECT ad_id FROM credit_log) ORDER BY impressions DESC LIMIT 6`,
+    ).map((r) => ({ company: r.company, impressions: Number(r.impressions) }));
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      days.push({ day: new Date(now - i * 864e5).toISOString().slice(0, 10), signups: 0, views: 0, calls: 0, spent: 0 });
+    }
+    const dayIdx = new Map(days.map((d, i) => [d.day, i]));
+    for (const u of this.q(`SELECT created_at FROM users WHERE created_at >= ? AND test_account = 0`, d14)) {
+      const i = dayIdx.get(String(u.created_at).slice(0, 10));
+      if (i !== undefined) days[i].signups++;
+    }
+    for (const c of this.q(`SELECT created_at FROM credit_log WHERE created_at >= ?`, d14)) {
+      const i = dayIdx.get(String(c.created_at).slice(0, 10));
+      if (i !== undefined) days[i].views++;
+    }
+    for (const u of this.q(`SELECT created_at, cost FROM api_usage WHERE created_at >= ? AND refunded = 0`, d14)) {
+      const i = dayIdx.get(String(u.created_at).slice(0, 10));
+      if (i !== undefined) {
+        days[i].calls++;
+        days[i].spent += Number(u.cost);
+      }
+    }
+    const recentEvents = this.q(
+      `SELECT kind, detail, created_at FROM system_events ORDER BY created_at DESC LIMIT 20`,
+    );
+    return {
+      capturedAt: nowIso(),
+      totals: {
+        users,
+        blocked,
+        activeUsers24h,
+        vpnUsers,
+        activeKeys,
+        activeAds,
+        creditsOutstanding: n(`SELECT COALESCE(SUM(credits),0) AS n FROM users WHERE test_account = 0`),
+        adsWatched: n(`SELECT COALESCE(SUM(ads_watched),0) AS n FROM users WHERE test_account = 0`),
+        apiCalls7d,
+      },
+      last24h: {
+        signups: signups24h,
+        watchSessions: sessions24h,
+        claims: claims24h,
+        completionRate: sessions24h ? Math.round((claims24h / sessions24h) * 1000) / 1000 : 0,
+        creditsEarned: creditsEarned24h,
+        apiCalls: apiCalls24h,
+        creditsSpent: creditsSpent24h,
+        errors: errors24h,
+        automationSignals: automation24h,
+      },
+      integrity: { weakClaims, fastClaims, duplicateDevices, duplicateIps },
+      topModels,
+      topAds,
+      stalledAds,
+      days,
+      recentEvents,
+    };
+  }
+
+  agentSaveSnapshot(p) {
+    const id = rid("snap");
+    this.run(`INSERT INTO agent_snapshots (id, captured_at, payload) VALUES (?,?,?)`, id, nowIso(), JSON.stringify(p.payload ?? {}).slice(0, 100_000));
+    this.run(`DELETE FROM agent_snapshots WHERE id IN (SELECT id FROM agent_snapshots ORDER BY captured_at DESC LIMIT -1 OFFSET 240)`);
+    return { ok: true, id };
+  }
+
+  agentBeginRun(p) {
+    const id = rid("run");
+    this.run(
+      `INSERT INTO agent_runs (id, kind, status, model, source, prompt, created_at) VALUES (?,?,?,?,?,?,?)`,
+      id, String(p.kind ?? "analyst").slice(0, 40), "running", String(p.model ?? "").slice(0, 120),
+      String(p.source ?? "cron").slice(0, 40), String(p.prompt ?? "").slice(0, 20_000), nowIso(),
+    );
+    return { runId: id };
+  }
+
+  agentFinishRun(p) {
+    const run = this.one(`SELECT * FROM agent_runs WHERE id = ?`, p.runId);
+    if (!run) return { ok: false, error: "RUN_NOT_FOUND" };
+    let count = 0;
+    for (const i of Array.isArray(p.insights) ? p.insights.slice(0, 12) : []) {
+      const title = String(i.title ?? "").trim().slice(0, 160);
+      if (!title) continue;
+      this.run(
+        `INSERT INTO agent_insights (id, run_id, severity, category, title, detail, recommendation, action, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,'open',?)`,
+        rid("ins"), run.id, String(i.severity ?? "info").slice(0, 20), String(i.category ?? "general").slice(0, 40),
+        title, String(i.detail ?? "").slice(0, 2000), String(i.recommendation ?? "").slice(0, 2000),
+        i.action ? JSON.stringify(i.action).slice(0, 2000) : null, nowIso(),
+      );
+      count++;
+    }
+    this.run(
+      `UPDATE agent_runs SET status = ?, output = ?, error = ?, insights = ?, tokens = ?, duration_ms = ?, finished_at = ? WHERE id = ?`,
+      String(p.status ?? "success").slice(0, 30),
+      String(p.output ?? "").slice(0, 30_000),
+      p.error ? String(p.error).slice(0, 1000) : null,
+      count,
+      Math.max(0, Number(p.tokens ?? 0)),
+      Math.max(0, Number(p.durationMs ?? 0)),
+      nowIso(),
+      run.id,
+    );
+    const cfg = this.agentConfig();
+    const now = Date.now();
+    this.setSetting("agent_last_run_at", now);
+    this.setSetting("agent_next_run_at", now + cfg.cadenceMinutes * 60_000);
+    this.setSetting("agent_last_error", p.error ? String(p.error).slice(0, 500) : "");
+    this.setSetting("agent_ticks", cfg.ticks + 1);
+    this.run(`DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs ORDER BY created_at DESC LIMIT -1 OFFSET 400)`);
+    this.run(`DELETE FROM agent_insights WHERE id IN (SELECT id FROM agent_insights ORDER BY created_at DESC LIMIT -1 OFFSET 400)`);
+    return { ok: true, runId: run.id, insights: count };
+  }
+
+  agentDashboard() {
+    const runs = this.q(
+      `SELECT id, kind, status, model, source, output, error, insights, tokens, duration_ms, created_at, finished_at
+       FROM agent_runs ORDER BY created_at DESC LIMIT 24`,
+    );
+    const insights = this.q(
+      `SELECT * FROM agent_insights ORDER BY created_at DESC LIMIT 60`,
+    ).map((i) => {
+      let action = null;
+      try {
+        action = i.action ? JSON.parse(i.action) : null;
+      } catch {
+        action = null;
+      }
+      return { ...i, action };
+    });
+    const snap = this.one(`SELECT captured_at, payload FROM agent_snapshots ORDER BY captured_at DESC LIMIT 1`);
+    const events = this.q(`SELECT kind, detail, created_at FROM system_events ORDER BY created_at DESC LIMIT 40`);
+    return {
+      config: this.agentConfig(),
+      runs: runs.map((r) => ({
+        ...r,
+        insights: Number(r.insights),
+        tokens: Number(r.tokens),
+        duration_ms: Number(r.duration_ms),
+      })),
+      insights,
+      snapshot: snap ? { capturedAt: snap.captured_at, ...JSON.parse(snap.payload) } : null,
+      events,
+    };
+  }
+
+  agentApplyInsight(p) {
+    const row = this.one(`SELECT * FROM agent_insights WHERE id = ?`, p.id);
+    if (!row) return { ok: false, error: "NOT_FOUND" };
+    if (row.status === "applied") return { ok: true, already: true, message: "Already applied." };
+    let action = null;
+    try {
+      action = row.action ? JSON.parse(row.action) : null;
+    } catch {
+      action = null;
+    }
+    let message = "Marked as reviewed.";
+    if (action?.type === "set_sponsor_every_n") {
+      const n = Math.max(1, Math.min(10, Number(action.value) || 3));
+      this.setSetting("sponsor_every_n", n);
+      message = `Sponsor frequency set to every ${n} ads.`;
+    } else if (action?.type === "disable_ad") {
+      this.run(`UPDATE ads SET active = 0 WHERE id = ?`, String(action.adId ?? ""));
+      message = "Ad disabled.";
+    } else if (action?.type === "set_agent_cadence") {
+      const n = Math.max(3, Math.min(180, Number(action.value) || 15));
+      this.setSetting("agent_cadence_minutes", n);
+      this.setSetting("agent_next_run_at", 0);
+      message = `Agent cadence set to ${n} minutes.`;
+    }
+    this.run(`UPDATE agent_insights SET status = 'applied', applied_at = ? WHERE id = ?`, nowIso(), row.id);
+    this.audit(p.actor, "agent.apply", { insight: row.id, action });
+    return { ok: true, message };
+  }
+
+  agentAckInsight(p) {
+    this.run(`UPDATE agent_insights SET status = 'acked', applied_at = ? WHERE id = ?`, nowIso(), p.id);
+    return { ok: true };
+  }
+
+  selftestUser() {
+    const email = "selftest@tokenfeed.local";
+    let u = this.one(`SELECT * FROM users WHERE email = ?`, email);
+    if (!u) {
+      const id = rid("u");
+      this.run(
+        `INSERT INTO users (id, google_sub, email, display_name, avatar_url, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
+         VALUES (?,?,?,?,NULL,1000000,0,0,1,?,?)`,
+        id, "selftest", email, "Selftest", nowIso(), nowIso(),
+      );
+      u = this.userById(id);
+    } else {
+      this.run(`UPDATE users SET credits = 1000000, blocked = 0, test_account = 1 WHERE id = ?`, u.id);
+    }
+    this.run(`DELETE FROM api_keys WHERE user_id = ?`, u.id);
+    this.run(`DELETE FROM api_usage WHERE user_id = ?`, u.id);
+    this.run(`DELETE FROM watch_sessions WHERE user_id = ?`, u.id);
+    this.run(`DELETE FROM credit_log WHERE user_id = ?`, u.id);
+    return { userId: u.id, email };
+  }
+
+  selftestFinish(p) {
+    if (!p.userId) return { ok: true };
+    this.run(`DELETE FROM api_keys WHERE user_id = ?`, p.userId);
+    this.run(`DELETE FROM api_usage WHERE user_id = ?`, p.userId);
+    this.run(`DELETE FROM watch_sessions WHERE user_id = ?`, p.userId);
+    this.run(`DELETE FROM credit_log WHERE user_id = ?`, p.userId);
+    this.run(`UPDATE users SET credits = 0, ads_watched = 0 WHERE id = ?`, p.userId);
+    return { ok: true };
+  }
+
   seats() {
     return {
       users: Number(this.one(`SELECT COUNT(*) AS n FROM users`)?.n ?? 0),
@@ -646,8 +1374,12 @@ export class Ledger extends DurableObject {
       case "fingerprint": return this.recordFingerprint(p.userId, p.fp);
       case "feed": return this.feed(p);
       case "startWatch": return this.startWatch(p);
+      case "heartbeat": return this.heartbeat(p);
       case "claim": return this.claim(p);
       case "sessionInfo": return this.sessionInfo(p);
+      case "rate": return this.rate(p);
+      case "logEvent": return this.logEvent(p);
+      case "recordUsage": return this.recordUsage(p);
       case "dashboard": return this.dashboard(p.userId);
       case "createKey": return this.createKey(p);
       case "revokeKey": return this.revokeKey(p);
@@ -661,8 +1393,32 @@ export class Ledger extends DurableObject {
       case "adminUpdateAd": return this.adminUpdateAd(p);
       case "adminSaveSettings": return this.adminSaveSettings(p);
       case "syncAds": return this.syncAds(p);
+      case "agentConfig": return this.agentConfig();
+      case "agentSetConfig": return this.agentSetConfig(p);
+      case "agentSnapshot": return this.agentSnapshot();
+      case "agentSaveSnapshot": return this.agentSaveSnapshot(p);
+      case "agentBeginRun": return this.agentBeginRun(p);
+      case "agentFinishRun": return this.agentFinishRun(p);
+      case "agentDashboard": return this.agentDashboard();
+      case "agentApplyInsight": return this.agentApplyInsight(p);
+      case "agentAckInsight": return this.agentAckInsight(p);
+      case "claimInvite": return this.claimInvite(p);
+      case "inviteStats": {
+        const u = this.userById(p.userId);
+        if (!u) return null;
+        this.ensureInviteCode(p.userId);
+        const fresh = this.userById(p.userId);
+        const invited = this.q(`SELECT reward_tokens, created_at FROM referrals WHERE inviter_id = ? ORDER BY created_at DESC LIMIT 50`, p.userId);
+        return { code: fresh?.invite_code ?? null, invitedCount: invited.length, earnedTokens: invited.reduce((a,r)=>a+Number(r.reward_tokens??0),0) };
+      }
+      case "selftestUser": return this.selftestUser();
+      case "selftestFinish": return this.selftestFinish(p);
       case "stats": return this.seats();
-      case "settings": return { sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3, lastXSync: Number(this.setting("last_x_sync", "0")) || 0 };
+      case "settings": return {
+        sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
+        lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
+        agent: this.agentConfig(),
+      };
       default: throw new Error(`Unknown op: ${op}`);
     }
   }
@@ -695,6 +1451,10 @@ export default {
     } catch (e) {
       console.error("db error", body?.op, e?.stack ?? e);
       return json({ ok: false, error: e?.message ?? "Database error" }, 500);
+    }
+  },
+};
+se, error: e?.message ?? "Database error" }, 500);
     }
   },
 };

@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/auth.server";
 import { lookupIp } from "@/lib/api/network.server";
 import { sha256 } from "@/lib/hash";
+import { INVITED_BONUS_TOKENS, SIGNUP_BONUS_TOKENS } from "@/lib/rules";
 
 function safeNext(next: string | null | undefined): string {
   return next && String(next).startsWith("/") && !String(next).startsWith("//") ? String(next) : "/watch";
@@ -37,9 +38,11 @@ function decodeJwt(token: string): GoogleClaims | null {
   }
 }
 
-function fail(origin: string, reason: string, next: string) {
+function fail(origin: string, reason: string, next: string, invite?: string | null) {
+  const params = new URLSearchParams({ error: reason, next });
+  if (invite) params.set("invite", invite);
   const headers = new Headers({
-    location: `${origin}/auth?error=${encodeURIComponent(reason)}&next=${encodeURIComponent(next)}`,
+    location: `${origin}/auth?${params.toString()}`,
     "cache-control": "no-store",
   });
   headers.append("set-cookie", `${OAUTH_COOKIE}=; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
@@ -61,9 +64,11 @@ export const Route = createFileRoute("/api/auth/google/callback")({
         if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return fail(origin, "google_not_configured", "/watch");
         if (!code || !state) return fail(origin, "missing_code", "/watch");
 
-        const decoded = await verifyValue<{ n: string; next: string }>(state);
+        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null }>(state);
         const nonce = parseCookies(request.headers.get("cookie"))[OAUTH_COOKIE];
-        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch");
+        const rawInvite = String(decoded?.invite ?? "").trim().toUpperCase();
+        const invite = /^[A-Z0-9-]{4,32}$/.test(rawInvite) ? rawInvite : null;
+        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch", invite);
         const next = safeNext(decoded.next);
 
         let tokens: { id_token?: string; access_token?: string } | null = null;
@@ -83,27 +88,27 @@ export const Route = createFileRoute("/api/auth/google/callback")({
           const j = (await r.json()) as { id_token?: string; access_token?: string; error?: string; error_description?: string };
           if (!r.ok || !j?.id_token) {
             console.error("google token exchange failed", r.status, j);
-            return fail(origin, "token_exchange_failed", next);
+            return fail(origin, "token_exchange_failed", next, invite);
           }
           tokens = j;
         } catch (e) {
           console.error("google token exchange error", e);
-          return fail(origin, "google_unreachable", next);
+          return fail(origin, "google_unreachable", next, invite);
         }
 
         const claims = decodeJwt(tokens.id_token!);
-        if (!claims) return fail(origin, "bad_id_token", next);
+        if (!claims) return fail(origin, "bad_id_token", next, invite);
         const aud = String(claims.aud ?? "");
         const iss = String(claims.iss ?? "");
         const exp = Number(claims.exp ?? 0);
         const email = String(claims.email ?? "").toLowerCase();
         const sub = String(claims.sub ?? "");
         const emailVerified = claims.email_verified === true || claims.email_verified === "true";
-        if (String(aud ?? "") !== env.GOOGLE_CLIENT_ID) return fail(origin, "audience_mismatch", next);
-        if (!["https://accounts.google.com", "accounts.google.com"].includes(iss)) return fail(origin, "bad_issuer", next);
-        if (exp * 1000 < Date.now()) return fail(origin, "expired_token", next);
-        if (!email || !sub) return fail(origin, "no_email", next);
-        if (!emailVerified) return fail(origin, "email_not_verified", next);
+        if (String(aud ?? "") !== env.GOOGLE_CLIENT_ID) return fail(origin, "audience_mismatch", next, invite);
+        if (!["https://accounts.google.com", "accounts.google.com"].includes(iss)) return fail(origin, "bad_issuer", next, invite);
+        if (exp * 1000 < Date.now()) return fail(origin, "expired_token", next, invite);
+        if (!email || !sub) return fail(origin, "no_email", next, invite);
+        if (!emailVerified) return fail(origin, "email_not_verified", next, invite);
 
         const meta = await requestMeta(request);
         const info = await lookupIp(meta.ip);
@@ -117,6 +122,9 @@ export const Route = createFileRoute("/api/auth/google/callback")({
             name: String(claims.name ?? email.split("@")[0]),
             picture: String(claims.picture ?? ""),
             country: meta.country,
+            signupBonusTokens: SIGNUP_BONUS_TOKENS,
+            inviteCode: invite,
+            inviteRewardTokens: INVITED_BONUS_TOKENS,
             fp: {
               ip: meta.ip,
               ipHash,
@@ -130,7 +138,7 @@ export const Route = createFileRoute("/api/auth/google/callback")({
               ua: meta.ua,
             },
           });
-          if (!result?.user?.id) return fail(origin, "account_error", next);
+          if (!result?.user?.id) return fail(origin, "account_error", next, invite);
           const token = await signValue({ uid: result.user.id }, 60 * 60 * 24 * 30);
           const headers = new Headers({ location: `${origin}${next}`, "cache-control": "no-store" });
           headers.append("set-cookie", sessionCookie(token));
@@ -138,7 +146,7 @@ export const Route = createFileRoute("/api/auth/google/callback")({
           return new Response(null, { status: 302, headers });
         } catch (e) {
           console.error("sign-in failed", e);
-          return fail(origin, "database_error", next);
+          return fail(origin, "database_error", next, invite);
         }
       },
     },

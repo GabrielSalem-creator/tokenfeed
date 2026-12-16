@@ -13,11 +13,15 @@ export const Route = createFileRoute("/api/auth/google/start")({
         const url = new URL(request.url);
         const env = cfEnv();
         const next = safeNext(url.searchParams.get("next"));
+        const rawInvite = String(url.searchParams.get("invite") ?? "").trim().toUpperCase();
+        const invite = /^[A-Z0-9-]{4,32}$/.test(rawInvite) ? rawInvite : null;
+        const authQuery = new URLSearchParams({ error: "google_not_configured", next });
+        if (invite) authQuery.set("invite", invite);
         if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-          return Response.redirect(`${url.origin}/auth?error=google_not_configured&next=${encodeURIComponent(next)}`, 302);
+          return Response.redirect(`${url.origin}/auth?${authQuery.toString()}`, 302);
         }
         const nonce = crypto.randomUUID();
-        const state = await signValue({ n: nonce, next }, 600);
+        const state = await signValue({ n: nonce, next, invite }, 600);
         const redirectUri = `${url.origin}/api/auth/google/callback`;
         const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);

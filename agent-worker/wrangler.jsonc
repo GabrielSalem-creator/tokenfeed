@@ -1,0 +1,13 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tokenfeed-agents",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-10",
+  "observability": { "enabled": true },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "APP_URL": "https://www.videotron.dev"
+  }
+}

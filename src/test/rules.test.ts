@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { REWARD_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, DAILY_AD_LIMIT, parseAdUrl, looksHumanTyped, interleave } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, DAILY_AD_LIMIT, parseAdUrl, looksHumanTyped, interleave } from "@/lib/rules";
 
 const good = "This product generates fast video clips from text prompts easily";
 
 describe("earning rules", () => {
-  it("pays 1,000 tokens per ad", () => expect(REWARD_PER_AD).toBe(1000));
+  it("pays 50,000 tokens per ad", () => expect(REWARD_TOKENS_PER_AD).toBe(50000));
   it("requires 60 seconds of watching", () => expect(MIN_WATCH_SECONDS).toBe(60));
   it("requires 40 typed characters", () => expect(MIN_RESPONSE_CHARS).toBe(40));
   it("caps at 50 ads per day", () => expect(DAILY_AD_LIMIT).toBe(50));
@@ -31,7 +31,7 @@ import { MODELS, messagesToPrompt } from "@/lib/rules";
 describe("models", () => {
   it("offers all 11 OpenCode models", () => {
     const names = Object.values(MODELS).filter((m) => m.provider === "opencode").map((m) => m.label);
-    expect(names).toEqual(["Big Pickle", "DeepSeek V4.1 Flash", "Muse Ember 1.1", "SubQ Savant 1.4", "Flint 1.1", "Tidepool Alpha", "Hy4 flash", "Iceman", "Nemotron 3.5 Super VL", "MiMo-V2.6-Flash", "Nemotron 3.5 Lightning"]);
+    expect(names).toEqual(["Big Pickle", "DeepSeek V4.1 Flash", "Muse Ember 1.1", "SubQ Savant 1.4", "Flint 1.1", "Tidepool Alpha", "Hy4 Flash", "Iceman", "Nemotron 3.5 Super VL", "MiMo-V2.6-Flash", "Nemotron 3.5 Lightning"]);
   });
   it("sends a single user message as-is", () => expect(messagesToPrompt([{ role: "user", content: "hi" }])).toBe("hi"));
   it("flattens a conversation", () => expect(messagesToPrompt([{ role: "system", content: "be brief" }, { role: "user", content: "hi" }])).toBe("SYSTEM: be brief\n\nUSER: hi\n\nASSISTANT:"));

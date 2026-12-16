@@ -29,8 +29,16 @@ export function safeNext(next?: string | null): string {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/watch";
 }
 
-export function googleSignInUrl(next?: string | null): string {
-  return `/api/auth/google/start?next=${encodeURIComponent(safeNext(next))}`;
+export function cleanInviteCode(code?: string | null): string | null {
+  const value = String(code ?? "").trim().toUpperCase();
+  return /^[A-Z0-9-]{4,32}$/.test(value) ? value : null;
+}
+
+export function googleSignInUrl(next?: string | null, invite?: string | null): string {
+  const code = cleanInviteCode(invite) ?? (typeof window !== "undefined" ? cleanInviteCode(localStorage.getItem("videotron_invite")) : null);
+  const params = new URLSearchParams({ next: safeNext(next) });
+  if (code) params.set("invite", code);
+  return `/api/auth/google/start?${params.toString()}`;
 }
 
 export async function signOut(): Promise<void> {

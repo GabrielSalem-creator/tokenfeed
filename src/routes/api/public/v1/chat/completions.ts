@@ -1,112 +1,205 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MODELS, messagesToPrompt, type ModelId } from "@/lib/rules";
+import {
+  MODELS,
+  resolveModelId,
+  messagesToPrompt,
+  reserveTokensForModel,
+  tokenCostForModel,
+} from "@/lib/rules";
 import { sha256 } from "@/lib/hash";
 import { cfEnv, db } from "@/lib/api/cf.server";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-request-id, idempotency-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "x-request-id, x-videotron-cost-tokens, x-videotron-remaining-tokens, retry-after",
 };
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...CORS } });
-const fail = (status: number, message: string) => json({ error: { message, type: "tokenfeed_error" } }, status);
+const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...CORS, ...extra } });
+const fail = (status: number, message: string, type = "videotron_error", extra: Record<string, string> = {}) =>
+  json({ error: { message, type } }, status, extra);
+
+type Msg = { role?: string; content?: unknown };
+type ChatBody = {
+  model?: string;
+  messages?: Msg[];
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+  max_completion_tokens?: number;
+  stop?: string | string[];
+  stream?: boolean;
+};
+const ROLES = new Set(["system", "developer", "user", "assistant", "tool"]);
+
+function sseChunk(id: string, created: number, model: string, delta: Record<string, unknown>, finish: string | null = null) {
+  return `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+}
 
 export const Route = createFileRoute("/api/public/v1/chat/completions")({
   server: {
     handlers: {
       OPTIONS: async () => new Response(null, { headers: CORS }),
       POST: async ({ request }) => {
+        const started = Date.now();
+        const requestId = (request.headers.get("idempotency-key") || request.headers.get("x-request-id") || "").trim().slice(0, 160);
         const auth = request.headers.get("authorization") ?? "";
         const key = auth.replace(/^Bearer\s+/i, "").trim();
-        if (!/^tf_live_[a-f0-9]{48}$/.test(key)) return fail(401, "Invalid API key");
-        type ChatBody = {
-          model?: string;
-          messages?: { role?: string; content?: unknown }[];
-          temperature?: number;
-          max_tokens?: number;
-          stream?: boolean;
-        };
-        let body: ChatBody;
-        try {
-          body = (await request.json()) as ChatBody;
-        } catch {
-          return fail(400, "Body must be JSON");
+        if (!/^vt_live_[a-f0-9]{48}$/.test(key) && !/^tf_live_[a-f0-9]{48}$/.test(key)) {
+          return fail(401, "Invalid API key. Expected Authorization: Bearer vt_live_...");
         }
-        const modelId = (body?.model ?? "big-pickle") as ModelId;
-        const model = MODELS[modelId];
-        if (!model) return fail(400, `Unknown model. Use one of: ${Object.keys(MODELS).join(", ")}`);
+
+        let body: ChatBody;
+        try { body = (await request.json()) as ChatBody; } catch { return fail(400, "Body must be JSON"); }
+        const requestedModel = String(body?.model ?? "big-pickle");
+        const modelId = resolveModelId(requestedModel);
+        const model = modelId ? MODELS[modelId] : null;
+        if (!modelId || !model) return fail(400, `Unknown model. Use one of: ${Object.keys(MODELS).join(", ")}`);
         if (!Array.isArray(body?.messages) || body.messages.length === 0 || body.messages.length > 100)
-          return fail(400, "messages must be a non-empty array");
+          return fail(400, "messages must be a non-empty array (max 100)");
+        if (body.messages.some((m) => !m || typeof m !== "object" || !ROLES.has(String(m.role ?? ""))))
+          return fail(400, "Every message needs a valid role (system, developer, user, assistant, tool)");
         if (JSON.stringify(body.messages).length > 200_000) return fail(413, "messages too large");
 
         const keyHash = await sha256(key);
         const k = await db<{ id: string; userId: string; revoked: boolean } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
 
-        const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string }>("spend", {
-          userId: k.userId,
-          keyId: k.id,
-          model: modelId,
-          cost: model.cost,
+        const env = cfEnv();
+        const ip = request.headers.get("cf-connecting-ip") ?? "";
+        const ipHash = ip ? (await sha256((env.SESSION_SECRET ?? "") + "ip:" + ip)).slice(0, 32) : "noip";
+        for (const lim of [
+          { bucket: `api:key:${k.id}`, limit: 60, windowMs: 60_000 },
+          { bucket: `api:user:${k.userId}`, limit: 120, windowMs: 60_000 },
+          { bucket: `api:ip:${ipHash}`, limit: 600, windowMs: 60_000 },
+        ]) {
+          const r = await db<{ ok: boolean; retryAfter: number }>("rate", lim);
+          if (!r?.ok) return fail(429, "Rate limit reached. Retry shortly.", "rate_limit", { "Retry-After": String(Math.max(1, r?.retryAfter ?? 60)), "x-request-id": requestId || crypto.randomUUID() });
+        }
+
+        const requestedMax = Number(body.max_completion_tokens ?? body.max_tokens ?? 2048);
+        const reservedCost = reserveTokensForModel(modelId, body.messages as any, requestedMax);
+        const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {
+          userId: k.userId, keyId: k.id, model: modelId, cost: reservedCost, requestId: requestId || null,
         });
         if (!spend.ok) {
           if (spend.error === "BLOCKED") return fail(403, "This account is blocked from spending tokens.");
-          return fail(402, "Not enough tokens. Watch more ads at TokenFeed to earn more.");
+          if (spend.error === "BAD_KEY") return fail(401, "Invalid or revoked API key");
+          return fail(402, "Not enough tokens. Watch more ads on Videotron to earn more, or invite a friend.");
         }
+        if (spend.duplicate) return fail(409, "This Idempotency-Key was already used. Send a new key for a new request.", "duplicate_request", { "x-request-id": requestId });
 
-        const refund = async () => {
-          if (spend.usageId) await db("refund", { usageId: spend.usageId });
+        const usageId = spend.usageId;
+        const remaining = Number(spend.remaining ?? 0);
+        const refund = async (tokensIn = 0, tokensOut = 0) => { if (usageId) try { await db("refund", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started }); } catch (e) { console.error("refund failed", e); } };
+        const record = async (usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } = {}) => {
+          if (!usageId) return reservedCost;
+          const tokensIn = Number(usage.prompt_tokens ?? 0);
+          const tokensOut = Number(usage.completion_tokens ?? 0);
+          const total = Number(usage.total_tokens ?? (tokensIn + tokensOut));
+          const actualCost = total > 0 ? tokenCostForModel(modelId, total) : reservedCost;
+          try { await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started, cost: actualCost }); } catch { /* non-fatal */ }
+          return actualCost;
         };
-        const env = cfEnv();
+        const logEvent = (kind: string, detail: string) => { void db("logEvent", { kind, detail }).catch(() => undefined); };
 
-        if (model.provider === "opencode") {
-          try {
-            const { opencodeChat } = await import("@/lib/api/opencode.server");
-            const r = await opencodeChat(model.gateway, messagesToPrompt(body.messages));
-            if (!r.ok) {
-              await refund();
-              return fail(502, "Model is busy or unavailable, try again shortly");
-            }
-            return json({
-              id: "chatcmpl-" + crypto.randomUUID(),
-              object: "chat.completion",
-              created: Math.floor(Date.now() / 1000),
-              model: modelId,
-              choices: [{ index: 0, message: { role: "assistant", content: r.text }, finish_reason: "stop" }],
-              usage: r.usage,
-              tokenfeed: { cost: model.cost, remaining_credits: spend.remaining },
+        const responseId = "chatcmpl-" + crypto.randomUUID();
+        const created = Math.floor(Date.now() / 1000);
+        const prompt = messagesToPrompt(body.messages as any);
+        const responseMeta = { cost_tokens: reservedCost, remaining_tokens: remaining, multiplier: model.multiplier, provider: model.provider, request_id: requestId || responseId };
+
+        const callOpenCode = async (gateway: string) => {
+          const { opencodeChat, opencodeStream } = await import("@/lib/api/opencode.server");
+          if (body.stream) {
+            let upstream: Response;
+            try { upstream = await opencodeStream(gateway, prompt, { timeoutMs: 120_000, retry: true }); }
+            catch (e) { await refund(); logEvent("provider_error", `opencode stream: ${String((e as Error)?.message ?? e)}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
+            // Convert OpenCode SSE to OpenAI SSE
+            const reader = (upstream.body as ReadableStream<Uint8Array>).getReader();
+            const decoder = new TextDecoder();
+            const encoder = new TextEncoder();
+            let buffer = "";
+            let done = false;
+            const stream = new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                if (done) return;
+                const { done: rd, value } = await reader.read();
+                if (rd) {
+                  if (!done) { done = true; controller.enqueue(encoder.encode(sseChunk(responseId, created, modelId, {}, "stop"))); controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); await record({}); }
+                  return;
+                }
+                buffer += decoder.decode(value, { stream: true });
+                const blocks = buffer.split("\n\n"); buffer = blocks.pop() ?? "";
+                for (const block of blocks) {
+                  let event = "message"; const data: string[] = [];
+                  for (const line of block.split("\n")) { if (line.startsWith("event:")) event = line.slice(6).trim(); else if (line.startsWith("data:")) data.push(line.slice(5).trimStart()); }
+                  if (!data.length) continue;
+                  let payload: any = null; try { payload = JSON.parse(data.join("\n")); } catch { continue; }
+                  if (event === "delta") {
+                    const text = String(payload?.text ?? ""); if (text) controller.enqueue(encoder.encode(sseChunk(responseId, created, modelId, { content: text })));
+                  } else if (event === "error") {
+                    done = true; await refund(); logEvent("provider_error", `opencode stream error: ${String(payload?.error ?? payload?.message ?? "error")}`);
+                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: { message: "Model provider error", type: "provider_error" } })}\n\n`));
+                    controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); try { await reader.cancel(); } catch {} return;
+                  } else if (event === "done") {
+                    done = true; controller.enqueue(encoder.encode(sseChunk(responseId, created, modelId, {}, "stop"))); controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); await record({}); try { await reader.cancel(); } catch {} return;
+                  }
+                }
+              },
+              async cancel() { done = true; try { await reader.cancel(); } catch {} await refund(); }
             });
-          } catch (e) {
-            console.error("opencode provider error", e);
-            await refund();
-            return fail(502, "Model provider error");
+            return new Response(stream, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining) } });
           }
-        }
+          const r = await opencodeChat(gateway, prompt, { timeoutMs: 120_000, retry: true });
+          if (!r.ok) { await refund(); logEvent("provider_error", `opencode chat failed (${r.status}) for ${modelId}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
+          const billed = await record(r.usage || {});
+          const remainingAfter = Math.max(0, remaining + reservedCost - Number(billed));
+          return json({ id: responseId, object: "chat.completion", created, model: modelId, choices: [{ index: 0, message: { role: "assistant", content: r.text }, finish_reason: "stop" }], usage: r.usage, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: gateway, session_id: r.sessionId } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
+        };
 
-        if (!env.LOVABLE_API_KEY) {
+        try {
+          if (model.provider === "opencode") return await callOpenCode(model.gateway);
+
+          // Hosted Lovable gateway first; fall back to OpenCode if missing/fails.
+          if (env.LOVABLE_API_KEY) {
+            try {
+              const upstreamBody: any = { model: model.gateway, messages: body.messages, stream: !!body.stream };
+              if (typeof body.temperature === "number") upstreamBody.temperature = body.temperature;
+              if (typeof body.top_p === "number") upstreamBody.top_p = body.top_p;
+              if (body.stop !== undefined) upstreamBody.stop = body.stop;
+              const max = Number(body.max_completion_tokens ?? body.max_tokens ?? 0);
+              if (max > 0) upstreamBody.max_tokens = Math.min(16000, Math.floor(max));
+              const upstream = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.LOVABLE_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(upstreamBody) });
+              if (upstream.ok && body.stream) {
+                // pass through but we can't meter exact tokens from SSE here; keep reserved charge.
+                return new Response(upstream.body, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining) } });
+              }
+              if (upstream.ok) {
+                const data = (await upstream.json()) as any;
+                const billed = await record(data?.usage || {});
+                const remainingAfter = Math.max(0, remaining + reservedCost - Number(billed));
+                return json({ ...data, model: modelId, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: model.gateway } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
+              }
+              // fall through to OpenCode fallback on non-auth upstream error
+              if (upstream.status === 401 || upstream.status === 403) {
+                await refund(); logEvent("provider_error", `lovable auth ${upstream.status}`);
+                return fail(503, "Hosted model provider is not configured. Try an OpenCode model.");
+              }
+              logEvent("provider_error", `lovable ${upstream.status} fallback to opencode`);
+            } catch (e) {
+              logEvent("provider_error", `lovable exception fallback: ${String((e as Error)?.message ?? e)}`);
+            }
+          }
+          // Fallback to OpenCode for hosted models
+          const fallback = (model as any).fallback || "opencode/big-pickle";
+          return await callOpenCode(fallback);
+        } catch (e) {
+          console.error("chat error", e);
           await refund();
-          return fail(503, "This model provider is not configured yet.");
+          logEvent("provider_error", `chat exception: ${String((e as Error)?.message ?? e)}`);
+          return fail(502, "Model provider error");
         }
-        const gw = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${env.LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: model.gateway,
-            messages: body.messages,
-            ...(typeof body.temperature === "number" ? { temperature: body.temperature } : {}),
-            ...(typeof body.max_tokens === "number" ? { max_tokens: Math.min(body.max_tokens, 8000) } : {}),
-            ...(typeof body.stream === "boolean" ? { stream: body.stream } : {}),
-          }),
-        });
-        if (!gw.ok) {
-          await refund();
-          const text = await gw.text();
-          console.error("AI gateway error", gw.status, text.slice(0, 400));
-          return fail(gw.status === 429 ? 429 : 502, gw.status === 429 ? "Rate limited, try again shortly" : "Model provider error");
-        }
-        const out = (await gw.json()) as Record<string, unknown>;
-        return json({ ...out, model: modelId, tokenfeed: { cost: model.cost, remaining_credits: spend.remaining } });
       },
     },
   },

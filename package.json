@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "deploy": "npm run deploy:db && npm run deploy:web",
     "deploy:db": "npx wrangler deploy --config db-worker/wrangler.jsonc",
+    "deploy:agents": "npx wrangler deploy --config agent-worker/wrangler.jsonc",
     "deploy:web": "npm run build && npx wrangler deploy",
     "cf:dev": "npm run build && npx wrangler dev",
     "collect:ads": "node scripts/collect-ads.mjs"

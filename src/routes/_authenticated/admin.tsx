@@ -3,7 +3,7 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, adjustCredits, saveSettings } from "@/lib/api/admin.functions";
+import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, adjustTokens, saveSettings } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
@@ -12,17 +12,17 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { RefreshCw, Plus, Users, Eye, Coins, Activity, ShieldAlert, Film, Search, MapPin, ExternalLink } from "lucide-react";
+import { RefreshCw, Plus, Users, Eye, Coins, Activity, ShieldAlert, Film, Search, MapPin, ExternalLink, Bot } from "lucide-react";
 
 type AdminData = Awaited<ReturnType<typeof getAdminData>>;
 const adminQuery = (fn: () => Promise<AdminData>) => queryOptions({ queryKey: ["admin"], queryFn: () => fn() });
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [
-    { title: "Admin — TokenFeed" },
-    { name: "description", content: "TokenFeed admin dashboard." },
-    { property: "og:title", content: "Admin — TokenFeed" },
-    { property: "og:description", content: "TokenFeed admin dashboard." },
+    { title: "Admin — Videotron" },
+    { name: "description", content: "Videotron admin dashboard." },
+    { property: "og:title", content: "Admin — Videotron" },
+    { property: "og:description", content: "Videotron admin dashboard." },
   ] }),
   loader: ({ context }) => context.queryClient.ensureQueryData(adminQuery(() => getAdminData())),
   errorComponent: () => (
@@ -62,7 +62,10 @@ function Admin() {
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-3xl font-black md:text-4xl">Admin</h1>
-          <Button variant="glass" size="sm" onClick={refresh}><RefreshCw /> Refresh</Button>
+          <div className="flex gap-2">
+            <Button variant="hero" size="sm" asChild><Link to="/agents"><Bot /> AI agents</Link></Button>
+            <Button variant="glass" size="sm" onClick={refresh}><RefreshCw /> Refresh</Button>
+          </div>
         </div>
         <Tabs defaultValue="overview">
           <TabsList className="h-auto flex-wrap rounded-full bg-secondary p-1">
@@ -75,7 +78,7 @@ function Admin() {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat icon={Users} label="Users" value={data.stats.users} />
               <Stat icon={Eye} label="Ads watched" value={data.stats.adsWatched} />
-              <Stat icon={Coins} label="Tokens held" value={data.stats.creditsOutstanding} />
+              <Stat icon={Coins} label="Tokens held" value={((data.stats as any).tokensOutstanding ?? (data.stats as any).creditsOutstanding ?? 0)} />
               <Stat icon={Activity} label="Recent API calls" value={data.stats.apiCalls} />
               <Stat icon={Film} label="Active videos" value={data.stats.ads} />
               <Stat icon={ShieldAlert} label="Blocked users" value={data.stats.blocked} />
@@ -115,7 +118,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const blockFn = useServerFn(setUserBlocked);
-  const creditFn = useServerFn(adjustCredits);
+  const creditFn = useServerFn(adjustTokens);
   const [delta, setDelta] = useState("1000");
   const list = useMemo(() => data.users.filter((u) => !q || `${u.email} ${u.display_name} ${u.devices.map((d: any) => `${d.ip} ${d.city} ${d.country}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [q, data.users]);
   const u = data.users.find((x) => x.id === open);
@@ -133,7 +136,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
                 <tr key={x.id} className="cursor-pointer hover:bg-secondary/50" onClick={() => setOpen(x.id)}>
                   <td className="px-4 py-3"><div className="font-medium">{x.display_name}</div><div className="text-xs text-muted-foreground">{x.email}</div></td>
                   <td className="px-4 py-3 text-xs">{d ? <>{[d.city, d.region, d.country].filter(Boolean).join(", ") || "—"}<div className="font-mono text-muted-foreground">{d.ip}</div></> : "—"}</td>
-                  <td className="px-4 py-3 font-mono">{Number(x.credits).toLocaleString()}</td>
+                  <td className="px-4 py-3 font-mono">{Number((x as any).credits ?? (x as any).tokens ?? 0).toLocaleString()}</td>
                   <td className="px-4 py-3 font-mono">{x.ads_watched}</td>
                   <td className="px-4 py-3 font-mono">{x.activeKeys}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(x.created_at).toLocaleDateString()}</td>
@@ -151,7 +154,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
           {u && <>
             <SheetHeader><SheetTitle>{u.display_name}</SheetTitle><p className="text-sm text-muted-foreground">{u.email}</p></SheetHeader>
             <div className="mt-6 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number(u.credits).toLocaleString()}</div><div className="text-xs text-muted-foreground">tokens</div></div>
+              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).credits ?? (u as any).tokens ?? 0).toLocaleString()}</div><div className="text-xs text-muted-foreground">tokens</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.ads_watched}</div><div className="text-xs text-muted-foreground">watched</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
             </div>

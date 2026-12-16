@@ -1,39 +1,30 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 export function RewardBurst({ amount, total, onDone }: { amount: number; total: number; onDone: () => void }) {
   const [shown, setShown] = useState(total - amount);
-  const particles = useMemo(() => Array.from({ length: 42 }, (_, i) => {
-    const a = (i / 42) * Math.PI * 2 + Math.random() * 0.3;
-    const d = 140 + Math.random() * 260;
-    return { dx: Math.cos(a) * d, dy: Math.sin(a) * d, s: 6 + Math.random() * 12, delay: Math.random() * 0.15, hot: i % 3 === 0 };
-  }), []);
+
   useEffect(() => {
-    const start = performance.now(); const from = total - amount;
+    const start = performance.now();
+    const from = total - amount;
     let raf = 0;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / 1200);
+      const p = Math.min(1, (t - start) / 900);
       setShown(Math.round(from + amount * (1 - Math.pow(1 - p, 3))));
       if (p < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const to = setTimeout(onDone, 2600);
+    const to = setTimeout(onDone, 1800);
     return () => { cancelAnimationFrame(raf); clearTimeout(to); };
   }, [amount, total, onDone]);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">
-      <div className="absolute inset-0 animate-tf-flash bg-primary/30" />
-      <div className="relative grid place-items-center">
-        {particles.map((p, i) => (
-          <span key={i} className={`absolute rounded-full animate-tf-particle ${p.hot ? "bg-hot" : "bg-primary"}`}
-            style={{ width: p.s, height: p.s, animationDelay: `${p.delay}s`, ["--dx" as string]: `${p.dx}px`, ["--dy" as string]: `${p.dy}px` }} />
-        ))}
-        <div className="animate-tf-pop text-center">
-          <div className="font-display text-7xl font-black text-gradient-primary md:text-9xl">+{amount.toLocaleString()}</div>
-          <div className="mt-2 font-mono text-sm tracking-[0.4em] text-muted-foreground">TOKENS EARNED</div>
-          <div className="mt-8 inline-flex items-center gap-2 rounded-full glass px-5 py-2 font-mono text-lg">
-            <span className="text-primary">◆</span> {shown.toLocaleString()}
-          </div>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-background/95 px-5">
+      <div className="w-full max-w-md border border-primary bg-card p-8 text-center shadow-card">
+        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Reward / credited</p>
+        <p className="mt-6 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">+{amount.toLocaleString("en-US")}</p>
+        <p className="mt-2 font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Tokens earned</p>
+        <div className="mt-8 border-t border-border pt-5 font-mono text-sm tabular text-muted-foreground">
+          Balance <span className="ml-2 text-primary">{shown.toLocaleString("en-US")} TK</span>
         </div>
       </div>
     </div>

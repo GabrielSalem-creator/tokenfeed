@@ -1,0 +1,249 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { db } from "@/lib/api/cf.server";
+import { sha256 } from "@/lib/hash";
+import { internalJson, isInternalRequest } from "@/lib/api/internal.server";
+
+type Step = { name: string; ok: boolean; ms: number; detail?: string | undefined };
+
+/**
+ * End-to-end self test against the live database worker. It runs on a
+ * throwaway `selftest@tokenfeed.local` account and removes every row it
+ * creates. Guarded by INTERNAL_KEY so it can never be triggered by a browser.
+ *
+ * GET  /api/internal/selftest          -> ledger + watch-proof checks
+ * GET  /api/internal/selftest?models=1 -> additionally asks one OpenCode model
+ */
+export const Route = createFileRoute("/api/internal/selftest")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        if (!isInternalRequest(request)) return internalJson({ ok: false, error: "forbidden" }, 403);
+        const url = new URL(request.url);
+        const testModels = url.searchParams.get("models") === "1";
+        const steps: Step[] = [];
+        const run = async (name: string, fn: () => Promise<string | void>) => {
+          const t0 = Date.now();
+          try {
+            const detail = await fn();
+            steps.push({ name, ok: true, ms: Date.now() - t0, detail: detail || undefined });
+            return true;
+          } catch (e) {
+            steps.push({ name, ok: false, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) });
+            return false;
+          }
+        };
+        const assert = (cond: unknown, message: string) => {
+          if (!cond) throw new Error(message);
+        };
+
+        let userId = "";
+        try {
+          const created = await db<{ userId: string }>("selftestUser");
+          userId = created.userId;
+          steps.push({ name: "create test account", ok: true, ms: 0 });
+
+          let adId = "";
+          await run("feed returns ads", async () => {
+            const feed = await db<{ ads: { id: string }[] }>("feed", { userId, twitterOnly: false });
+            assert(feed.ads.length > 0, "no ads in feed");
+            adId = feed.ads[0]!.id;
+            return `${feed.ads.length} ads`;
+          });
+
+          await run("blocked watch before proof", async () => {
+            const s = await db<{ ok: boolean; sessionId: string; nonce: string; requiredMs: number }>("startWatch", {
+              userId,
+              adId,
+              minSeconds: 10,
+              signals: { ua: "selftest" },
+            });
+            assert(s.ok, "startWatch failed");
+            const beat = await db<{ ok: boolean }>("heartbeat", {
+              userId,
+              sessionId: s.sessionId,
+              nonce: s.nonce,
+              seq: 1,
+              visible: true,
+              focused: true,
+              playing: true,
+              interactions: 1,
+              signals: { ua: "selftest" },
+            });
+            assert(beat.ok, "heartbeat failed");
+            const claim = await db<{ ok: boolean; error?: string }>("claim", {
+              userId,
+              sessionId: s.sessionId,
+              nonce: s.nonce,
+              text: "selftest should never be credited before enough server time",
+              reward: 1000,
+              dailyLimit: 50,
+            });
+            assert(!claim.ok && claim.error === "TOO_FAST", `claim should be TOO_FAST, got ${claim.error ?? "ok"}`);
+            return "claim rejected as TOO_FAST";
+          });
+
+          await run("replay + bad nonce rejected", async () => {
+            const s = await db<{ sessionId: string; nonce: string }>("startWatch", {
+              userId,
+              adId,
+              minSeconds: 10,
+              signals: { ua: "selftest" },
+            });
+            const good = await db<{ ok: boolean }>("heartbeat", {
+              userId,
+              sessionId: s.sessionId,
+              nonce: s.nonce,
+              seq: 5,
+              visible: true,
+              focused: true,
+              playing: true,
+              interactions: 0,
+              signals: { ua: "selftest" },
+            });
+            assert(good.ok, "first beat failed");
+            const replay = await db<{ ok: boolean; error?: string }>("heartbeat", {
+              userId,
+              sessionId: s.sessionId,
+              nonce: s.nonce,
+              seq: 5,
+              visible: true,
+              focused: true,
+              playing: true,
+              interactions: 0,
+              signals: { ua: "selftest" },
+            });
+            assert(!replay.ok && replay.error === "REPLAY", "replayed seq was accepted");
+            const badNonce = await db<{ ok: boolean; error?: string }>("heartbeat", {
+              userId,
+              sessionId: s.sessionId,
+              nonce: crypto.randomUUID(),
+              seq: 6,
+              visible: true,
+              focused: true,
+              playing: true,
+              interactions: 0,
+              signals: { ua: "selftest" },
+            });
+            assert(!badNonce.ok && badNonce.error === "BAD_NONCE", "bad nonce was accepted");
+            return "replay and forged nonce blocked";
+          });
+
+          await run("automation signals rejected", async () => {
+            const s = await db<{ ok: boolean; error?: string }>("startWatch", {
+              userId,
+              adId,
+              minSeconds: 10,
+              signals: { webdriver: true, ua: "selftest" },
+            });
+            assert(!s.ok && s.error === "AUTOMATION", "headless start was accepted");
+            return "webdriver blocked";
+          });
+
+          let keyId = "";
+          const keyHash = await sha256(`tf_live_selftest_${crypto.randomUUID()}`);
+          await run("create + find API key", async () => {
+            const k = await db<{ ok: boolean; id: string }>("createKey", {
+              userId,
+              name: "selftest",
+              keyHash,
+              prefix: "selftest",
+            });
+            assert(k.ok, "createKey failed");
+            keyId = k.id;
+            const found = await db<{ id: string; userId: string; revoked: boolean } | null>("findKey", { keyHash });
+            assert(found?.id === keyId, "findKey did not return the key");
+            assert(!found?.revoked, "new key marked revoked");
+            return "key created and resolved";
+          });
+
+          let usageId = "";
+          await run("spend is atomic and idempotent", async () => {
+            const requestId = `selftest-${crypto.randomUUID()}`;
+            const first = await db<{ ok: boolean; usageId: string; remaining: number }>("spend", {
+              userId,
+              keyId,
+              model: "selftest",
+              cost: 7,
+              requestId,
+            });
+            assert(first.ok, "spend failed");
+            usageId = first.usageId;
+            const again = await db<{ ok: boolean; duplicate?: boolean; usageId: string }>("spend", {
+              userId,
+              keyId,
+              model: "selftest",
+              cost: 7,
+              requestId,
+            });
+            assert(again.duplicate && again.usageId === usageId, "duplicate request charged twice");
+            return "charged once for a repeated request id";
+          });
+
+          await run("refund is idempotent", async () => {
+            const a = await db<{ ok: boolean }>("refund", { usageId });
+            assert(a.ok, "refund failed");
+            const b = await db<{ ok: boolean; already?: boolean }>("refund", { usageId });
+            assert(b.ok && b.already, "second refund was not a no-op");
+            return "refunded once";
+          });
+
+          await run("rate limiter counts and blocks", async () => {
+            const bucket = `selftest:${crypto.randomUUID()}`;
+            const one = await db<{ ok: boolean; remaining: number }>("rate", { bucket, limit: 2, windowMs: 60_000 });
+            const two = await db<{ ok: boolean }>("rate", { bucket, limit: 2, windowMs: 60_000 });
+            const three = await db<{ ok: boolean; retryAfter: number }>("rate", { bucket, limit: 2, windowMs: 60_000 });
+            assert(one.ok && two.ok, "first two hits should pass");
+            assert(!three.ok && three.retryAfter > 0, "third hit should be blocked");
+            return "blocked after limit";
+          });
+
+          await run("dashboard loads", async () => {
+            const d = await db<{ profile: { credits: number }; keys: unknown[] }>("dashboard", { userId });
+            assert(d?.profile, "no profile");
+            return `${d.keys.length} keys`;
+          });
+
+          await run("agent snapshot computes", async () => {
+            const s = await db<Record<string, unknown>>("agentSnapshot");
+            assert(s && typeof s === "object" && "totals" in s && "integrity" in s, "snapshot shape is wrong");
+            return "snapshot ok";
+          });
+
+          if (testModels) {
+            await run("OpenCode model responds", async () => {
+              const { opencodeChat } = await import("@/lib/api/opencode.server");
+              const r = await opencodeChat("opencode/flint-v1.1-free", "Reply with the single word: pong", {
+                timeoutMs: 45_000,
+                retry: false,
+              });
+              assert(r.ok, r.ok ? "" : `${r.status}: ${r.error}`);
+              return r.ok ? `reply ${JSON.stringify(r.text.slice(0, 40))}` : "";
+            });
+          }
+        } catch (e) {
+          steps.push({ name: "setup", ok: false, ms: 0, detail: e instanceof Error ? e.message : String(e) });
+        } finally {
+          if (userId) {
+            try {
+              await db("selftestFinish", { userId });
+            } catch (e) {
+              steps.push({ name: "cleanup", ok: false, ms: 0, detail: e instanceof Error ? e.message : String(e) });
+            }
+          }
+        }
+
+        const ok = steps.every((s) => s.ok);
+        return internalJson(
+          {
+            ok,
+            checked_at: new Date().toISOString(),
+            passed: steps.filter((s) => s.ok).length,
+            failed: steps.filter((s) => !s.ok).length,
+            steps,
+          },
+          ok ? 200 : 500,
+        );
+      },
+    },
+  },
+});

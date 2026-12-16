@@ -56,9 +56,17 @@ const SECURITY_HEADERS: Record<string, string> = {
   "cross-origin-opener-policy": "same-origin-allow-popups",
 };
 
-function withSecurityHeaders(response: Response): Response {
+function withSecurityHeaders(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+  const path = new URL(request.url).pathname;
+  // Anything that can carry a session, a balance or a credit decision must not
+  // be cached by browsers or shared proxies.
+  if (path.startsWith("/api/") || path.startsWith("/_serverFn/") || path.startsWith("/auth")) {
+    headers.set("cache-control", "no-store, max-age=0");
+    headers.set("pragma", "no-cache");
+    headers.set("x-robots-tag", "noindex, nofollow");
+  }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -67,7 +75,7 @@ export default {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return withSecurityHeaders(await normalizeCatastrophicSsrResponse(response));
+      return withSecurityHeaders(await normalizeCatastrophicSsrResponse(response), request);
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

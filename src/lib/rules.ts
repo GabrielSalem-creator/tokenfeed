@@ -1,33 +1,86 @@
 // Business rules for earning and spending tokens.
-export const REWARD_PER_AD = 1000;
+export const REWARD_TOKENS_PER_AD = 50_000;
+export const SIGNUP_BONUS_TOKENS = 10_000;
+export const INVITER_BONUS_TOKENS = 25_000;
+export const INVITED_BONUS_TOKENS = 25_000;
 export const MIN_WATCH_SECONDS = 60;
 export const MIN_RESPONSE_CHARS = 40;
 export const DAILY_AD_LIMIT = 50;
 
 export type ModelProvider = "lovable" | "opencode";
-type ModelDef = { gateway: string; cost: number; label: string; desc: string; provider: ModelProvider };
+type ModelDef = {
+  gateway: string;
+  /** Multiplier over measured prompt+completion tokens (1 = 1:1). */
+  multiplier: number;
+  label: string;
+  desc: string;
+  provider: ModelProvider;
+  /** Free OpenCode model used when the hosted provider is not configured. */
+  fallback?: string;
+  context?: number;
+  vision?: boolean;
+};
 
 // Your own OpenCode server (runs on Cloudflare). Models there are free to you.
 export const OPENCODE_BASE_URL = "https://opencode-vps.gabriel-salem2008.workers.dev";
+export const SITE_NAME = "Videotron";
+export const SITE_URL = "https://videotron.dev";
 
 export const MODELS = {
-  "tokenfeed-fast": { gateway: "google/gemini-3-flash-preview", cost: 2, label: "Fast", desc: "Quick answers, chat, extraction", provider: "lovable" },
-  "tokenfeed-lite": { gateway: "google/gemini-3.1-flash-lite", cost: 1, label: "Lite", desc: "Cheapest, high-volume tasks", provider: "lovable" },
-  "tokenfeed-pro": { gateway: "google/gemini-3.1-pro-preview", cost: 10, label: "Pro", desc: "Hard reasoning and code", provider: "lovable" },
-  "tokenfeed-gpt": { gateway: "openai/gpt-5.4-mini", cost: 8, label: "GPT", desc: "OpenAI GPT-5.4 mini", provider: "lovable" },
-  "big-pickle": { gateway: "opencode/big-pickle", cost: 1, label: "Big Pickle", desc: "OpenCode's own all-round model", provider: "opencode" },
-  "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", cost: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode" },
-  "muse-ember-1.1": { gateway: "opencode/muse-ember-1.1-free", cost: 1, label: "Muse Ember 1.1", desc: "Meta Muse Ember, reads images", provider: "opencode" },
-  "subq-savant-1.4": { gateway: "opencode/subq-savant-1.4-free", cost: 1, label: "SubQ Savant 1.4", desc: "Long-context reasoning", provider: "opencode" },
-  "flint-1.1": { gateway: "opencode/flint-v1.1-free", cost: 1, label: "Flint 1.1", desc: "Recursive Flint, quick text", provider: "opencode" },
-  "tidepool-alpha": { gateway: "opencode/tidepool-alpha-free", cost: 1, label: "Tidepool Alpha", desc: "Experimental preview model", provider: "opencode" },
-  "hy4-flash": { gateway: "opencode/hy4-flash-free", cost: 1, label: "Hy4 flash", desc: "Tencent Hy4, very fast", provider: "opencode" },
-  "iceman": { gateway: "opencode/iceman-free", cost: 1, label: "Iceman", desc: "Experimental coding model", provider: "opencode" },
-  "nemotron-3.5-super-vl": { gateway: "opencode/nemotron-3.5-super-vl-free", cost: 1, label: "Nemotron 3.5 Super VL", desc: "NVIDIA vision + language", provider: "opencode" },
-  "mimo-v2.6-flash": { gateway: "opencode/mimo-v2.6-flash-free", cost: 1, label: "MiMo-V2.6-Flash", desc: "Xiaomi MiMo, fast", provider: "opencode" },
-  "nemotron-3.5-lightning": { gateway: "opencode/nemotron-3.5-lightning-free", cost: 1, label: "Nemotron 3.5 Lightning", desc: "NVIDIA small and quick", provider: "opencode" },
+  "videotron-fast": { gateway: "google/gemini-3-flash-preview", fallback: "opencode/hy4-flash-free", multiplier: 2, label: "Fast", desc: "Quick answers, chat, extraction", provider: "lovable" },
+  "videotron-lite": { gateway: "google/gemini-3.1-flash-lite", fallback: "opencode/flint-v1.1-free", multiplier: 1, label: "Lite", desc: "Cheapest, high-volume tasks", provider: "lovable" },
+  "videotron-pro": { gateway: "google/gemini-3.1-pro-preview", fallback: "opencode/big-pickle", multiplier: 10, label: "Pro", desc: "Hard reasoning and code", provider: "lovable" },
+  "videotron-gpt": { gateway: "openai/gpt-5.4-mini", fallback: "opencode/big-pickle", multiplier: 8, label: "GPT", desc: "OpenAI GPT-5.4 mini", provider: "lovable" },
+  "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
+  "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },
+  "muse-ember-1.1": { gateway: "opencode/muse-ember-1.1-free", multiplier: 1, label: "Muse Ember 1.1", desc: "Meta Muse Ember, reads images", provider: "opencode", vision: true },
+  "subq-savant-1.4": { gateway: "opencode/subq-savant-1.4-free", multiplier: 2, label: "SubQ Savant 1.4", desc: "Long-context reasoning", provider: "opencode" },
+  "flint-1.1": { gateway: "opencode/flint-v1.1-free", multiplier: 1, label: "Flint 1.1", desc: "Quick text model", provider: "opencode" },
+  "tidepool-alpha": { gateway: "opencode/tidepool-alpha-free", multiplier: 1, label: "Tidepool Alpha", desc: "Experimental preview model", provider: "opencode" },
+  "hy4-flash": { gateway: "opencode/hy4-flash-free", multiplier: 1, label: "Hy4 Flash", desc: "Very fast text model", provider: "opencode" },
+  "iceman": { gateway: "opencode/iceman-free", multiplier: 1, label: "Iceman", desc: "Coding-focused model", provider: "opencode" },
+  "nemotron-3.5-super-vl": { gateway: "opencode/nemotron-3.5-super-vl-free", multiplier: 2, label: "Nemotron 3.5 Super VL", desc: "Vision + language", provider: "opencode", vision: true },
+  "mimo-v2.6-flash": { gateway: "opencode/mimo-v2.6-flash-free", multiplier: 1, label: "MiMo-V2.6-Flash", desc: "Fast text model", provider: "opencode" },
+  "nemotron-3.5-lightning": { gateway: "opencode/nemotron-3.5-lightning-free", multiplier: 1, label: "Nemotron 3.5 Lightning", desc: "Small and quick", provider: "opencode" },
 } as const satisfies Record<string, ModelDef>;
 export type ModelId = keyof typeof MODELS;
+
+/** Legacy alias kept so old "tokenfeed-*" model IDs still work. */
+export const MODEL_ALIASES: Record<string, ModelId> = {
+  "tokenfeed-fast": "videotron-fast",
+  "tokenfeed-lite": "videotron-lite",
+  "tokenfeed-pro": "videotron-pro",
+  "tokenfeed-gpt": "videotron-gpt",
+};
+
+export function resolveModelId(id: string): ModelId | null {
+  const raw = String(id ?? "").trim();
+  if (raw in MODELS) return raw as ModelId;
+  return MODEL_ALIASES[raw] ?? null;
+}
+
+/** Rough token estimate used for reservation before the provider reports usage. */
+export function estimateTokens(text: string): number {
+  const chars = Math.max(0, String(text ?? "").length);
+  // ~4 chars/token for English, lower for code/JSON; keep a small floor.
+  return Math.max(1, Math.ceil(chars / 4));
+}
+
+export function estimatePromptTokens(messages: { role?: unknown; content?: unknown }[]): number {
+  const text = messagesToPrompt(messages);
+  return estimateTokens(text) + messages.length * 4;
+}
+
+export function tokenCostForModel(model: ModelId, totalTokens: number): number {
+  const m = MODELS[model].multiplier;
+  return Math.max(1, Math.ceil(Math.max(0, totalTokens) * m));
+}
+
+export function reserveTokensForModel(model: ModelId, messages: { role?: unknown; content?: unknown }[], requestedMaxOutput?: number): number {
+  const prompt = estimatePromptTokens(messages);
+  const outCap = Math.max(256, Math.min(16_000, Number(requestedMaxOutput) || 2048));
+  return tokenCostForModel(model, prompt + outCap);
+}
 
 /** Turns OpenAI-style chat messages into one prompt for the OpenCode server. */
 export function messagesToPrompt(messages: { role?: unknown; content?: unknown }[]): string {
@@ -40,7 +93,8 @@ export function messagesToPrompt(messages: { role?: unknown; content?: unknown }
 }
 
 export function modelCost(id: string): number | null {
-  return id in MODELS ? MODELS[id as ModelId].cost : null;
+  const resolved = resolveModelId(id);
+  return resolved ? MODELS[resolved].multiplier : null;
 }
 
 // Countries where TikTok is blocked: show X posts there instead.
