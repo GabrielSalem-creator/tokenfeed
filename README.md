@@ -20,7 +20,8 @@ autonomous agents.
 
 Token balances change only inside `Ledger` transactions with an append-only
 ledger, so a balance can't be spent twice. Billing is by measured input + output
-tokens times a model multiplier; failed calls are refunded. Watch sessions are
+tokens plus reasoning, excluding reused cache, times a model multiplier; failed
+calls are refunded. Watch sessions are
 server-timestamped with a signed nonce and heartbeats, so a client timer alone
 can't mint tokens. Invites pay both accounts in the same transaction.
 

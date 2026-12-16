@@ -2,27 +2,70 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.server";
 import { cfEnv, db } from "@/lib/api/cf.server";
-import { MODELS, resolveModelId, messagesToPrompt, reserveTokensForModel, tokenCostForModel } from "@/lib/rules";
+import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId } from "@/lib/rules";
 
 const Msg = z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1).max(12000) });
+
 export const chatCompletion = createServerFn({ method: "POST" })
   .middleware([requireAuth])
   .inputValidator((d) => z.object({ model: z.string().default("big-pickle"), messages: z.array(Msg).min(1).max(40) }).parse(d))
   .handler(async ({ data, context }) => {
     const modelId = resolveModelId(data.model) ?? "big-pickle";
     const model = MODELS[modelId];
-    const reserved = reserveTokensForModel(modelId, data.messages as any, 2048);
+    const freshCredits = async (): Promise<number> => {
+      const me = await db<{ user?: { credits: number } } | null>("me", { userId: context.userId }).catch(() => null);
+      return Number(me?.user?.credits ?? context.user?.credits ?? 0);
+    };
+    const balance = Math.max(0, await freshCredits());
+    const estimate = reserveTokensForModel(modelId, data.messages as any, 2048, model.provider);
+    const reserved = Math.min(estimate, balance);
+
+    if (reserved < 1) {
+      return {
+        ok: false as const,
+        error: `This call needs about ${estimate.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`,
+        requiredTokens: estimate,
+        balanceTokens: balance,
+      };
+    }
+
     const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string }>("spend", {
-      userId: context.userId, keyId: null, model: modelId, cost: reserved, requestId: `web_${crypto.randomUUID()}`,
+      userId: context.userId,
+      keyId: null,
+      model: modelId,
+      cost: reserved,
+      requestId: `web_${crypto.randomUUID()}`,
     });
-    if (!spend.ok) return { ok: false as const, error: spend.error === "INSUFFICIENT" ? "Not enough tokens. Watch ads or invite a friend to earn more." : "Could not spend tokens." };
-    const usageId = spend.usageId;
-    const refund = async () => { if (usageId) try { await db("refund", { usageId, tokensIn: 0, tokensOut: 0, latencyMs: 0 }); } catch {} };
+    if (!spend.ok) {
+      const live = Math.max(0, await freshCredits());
+      const reason = spend.error === "INSUFFICIENT"
+        ? `This call needs about ${estimate.toLocaleString("en-US")} available tokens. You have ${live.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`
+        : "Could not reserve tokens. Try again.";
+      return { ok: false as const, error: reason, requiredTokens: estimate, balanceTokens: live };
+    }
+
+    const usageId = spend.usageId as string | undefined;
+    const refund = async () => {
+      if (!usageId) return;
+      try { await db("refund", { usageId, tokensIn: 0, tokensOut: 0, latencyMs: 0 }); } catch { /* best effort */ }
+    };
+    const settle = async (usage: Record<string, unknown>): Promise<number> => {
+      const tokensIn = Math.max(0, Number(usage["prompt_tokens"] ?? 0));
+      const reasoning = Math.max(0, Number(usage["reasoning_tokens"] ?? 0));
+      const tokensOut = Math.max(0, Number(usage["completion_tokens"] ?? 0)) + reasoning;
+      const measured = billableTokens(usage as any);
+      const billed = measured > 0 ? measured : reserved;
+      if (usageId) {
+        await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: 0, cost: billed }).catch(() => undefined);
+      }
+      return billed;
+    };
+
     const prompt = messagesToPrompt(data.messages as any);
     try {
       const { opencodeChat } = await import("./opencode.server");
-      const gateway = model.provider === "opencode" ? model.gateway : ((model as any).fallback || "opencode/big-pickle");
-      // Prefer Lovable if configured for hosted models
+
+      // Hosted gateway first when configured for hosted models.
       if (model.provider === "lovable" && cfEnv().LOVABLE_API_KEY) {
         const upstream = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
@@ -30,25 +73,24 @@ export const chatCompletion = createServerFn({ method: "POST" })
           body: JSON.stringify({ model: model.gateway, messages: data.messages, max_tokens: 2048 }),
         });
         if (upstream.ok) {
-          const j = await upstream.json() as any;
-          const text = String(j?.choices?.[0]?.message?.content ?? "");
-          const usage = j?.usage || {};
-          const total = Number(usage.total_tokens ?? (Number(usage.prompt_tokens ?? 0) + Number(usage.completion_tokens ?? 0)));
-          const billed = total > 0 ? tokenCostForModel(modelId, total) : reserved;
-          if (usageId) await db("recordUsage", { usageId, tokensIn: Number(usage.prompt_tokens ?? 0), tokensOut: Number(usage.completion_tokens ?? 0), latencyMs: 0, cost: billed }).catch(() => {});
-          return { ok: true as const, text, model: modelId, costTokens: billed, remainingTokens: Math.max(0, Number(spend.remaining ?? 0) + reserved - billed) };
+          const j = (await upstream.json()) as any;
+          const usage = (j?.usage ?? {}) as Record<string, unknown>;
+          const billed = await settle(usage);
+          return { ok: true as const, text: String(j?.choices?.[0]?.message?.content ?? ""), model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
         }
-        // fall through to opencode fallback
+        // fall through to the OpenCode fallback
       }
+
+      const gateway = model.provider === "opencode" ? model.gateway : ((model as any).fallback || "opencode/big-pickle");
       const r = await opencodeChat(gateway, prompt, { timeoutMs: 120_000, retry: true });
-      if (!r.ok) { await refund(); return { ok: false as const, error: "Model is busy or unavailable. Try again." }; }
-      const usage = r.usage || {};
-      const total = Number((usage as any).total_tokens ?? (Number((usage as any).prompt_tokens ?? 0) + Number((usage as any).completion_tokens ?? 0)));
-      const billed = total > 0 ? tokenCostForModel(modelId, total) : reserved;
-      if (usageId) await db("recordUsage", { usageId, tokensIn: Number((usage as any).prompt_tokens ?? 0), tokensOut: Number((usage as any).completion_tokens ?? 0), latencyMs: 0, cost: billed }).catch(() => {});
-      return { ok: true as const, text: r.text, model: modelId, costTokens: billed, remainingTokens: Math.max(0, Number(spend.remaining ?? 0) + reserved - billed) };
+      if (!r.ok) {
+        await refund();
+        return { ok: false as const, error: "Model is busy or unavailable. Try again.", remainingTokens: await freshCredits() };
+      }
+      const billed = await settle(r.usage as unknown as Record<string, unknown>);
+      return { ok: true as const, text: r.text, model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
     } catch (e) {
       await refund();
-      return { ok: false as const, error: "Model provider error." };
+      return { ok: false as const, error: "Model provider error.", remainingTokens: await freshCredits() };
     }
   });

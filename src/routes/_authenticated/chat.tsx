@@ -5,7 +5,7 @@ import { useSuspenseQuery, queryOptions, useQueryClient } from "@tanstack/react-
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MODELS } from "@/lib/rules";
+import { MODELS, reserveTokensForModel } from "@/lib/rules";
 import { chatCompletion } from "@/lib/api/chat.functions";
 import { getDashboard } from "@/lib/api/platform.functions";
 
@@ -26,20 +26,24 @@ function ChatPage() {
   const [model, setModel] = useState("big-pickle");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", content: "Ready. Ask a question — the call spends tokens from your balance." }]);
+  const [lastCost, setLastCost] = useState<number | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", content: "Ready. Ask a question. Each call spends tokens from your balance." }]);
   const tokens = Number((data.profile as any)?.credits ?? (data.profile as any)?.tokens ?? 0);
   const active = MODELS[model as keyof typeof MODELS];
+  const estimate = reserveTokensForModel(model as keyof typeof MODELS, msgs as any, 2048, active?.provider ?? "lovable");
 
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
     const next: Msg[] = [...msgs, { role: "user" as const, content: text }];
-    setMsgs(next); setInput(""); setBusy(true);
+    setMsgs(next); setInput(""); setBusy(true); setLastCost(null);
     const r: any = await sendFn({ data: { model, messages: next.slice(-20) } });
     setBusy(false);
+    void qc.invalidateQueries({ queryKey: ["dashboard"] });
     if (!r.ok) { setMsgs((m) => [...m, { role: "assistant", content: `Error: ${r.error}` }]); return; }
+    const cost = Number(r.costTokens ?? 0);
+    if (Number.isFinite(cost)) setLastCost(cost);
     setMsgs((m) => [...m, { role: "assistant", content: r.text || "(empty response)" }]);
-    qc.invalidateQueries({ queryKey: ["dashboard"] });
   }
 
   return (
@@ -56,12 +60,15 @@ function ChatPage() {
           <div className="bg-card p-4">
             <label htmlFor="model" className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Model</label>
             <select id="model" className="mt-2 w-full border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary" value={model} onChange={(e) => setModel(e.target.value)}>
-              {Object.entries(MODELS).map(([id, m]) => <option key={id} value={id}>{m.label} — {id} (x{m.multiplier})</option>)}
+              {Object.entries(MODELS).map(([id, m]) => <option key={id} value={id}>{m.label} · {id} x{m.multiplier}</option>)}
             </select>
           </div>
           <div className="bg-card p-4 md:w-56">
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Rate / balance</p>
             <p className="mt-2 font-mono text-sm tabular"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {tokens.toLocaleString("en-US")} TK</p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+              Reserve ~{estimate.toLocaleString("en-US")} TK{lastCost !== null ? ` · last ${lastCost.toLocaleString("en-US")} TK` : ""}
+            </p>
           </div>
         </div>
 

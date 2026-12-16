@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   MODELS,
+  billableTokens,
   resolveModelId,
   messagesToPrompt,
   reserveTokensForModel,
-  tokenCostForModel,
 } from "@/lib/rules";
 import { sha256 } from "@/lib/hash";
 import { cfEnv, db } from "@/lib/api/cf.server";
@@ -79,26 +79,44 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         }
 
         const requestedMax = Number(body.max_completion_tokens ?? body.max_tokens ?? 2048);
-        const reservedCost = reserveTokensForModel(modelId, body.messages as any, requestedMax);
+        const me = await db<{ user?: { credits: number } } | null>("me", { userId: k.userId }).catch(() => null);
+        const balance = Math.max(0, Number(me?.user?.credits ?? 0));
+        const estimatedCost = reserveTokensForModel(modelId, body.messages as any, requestedMax, model.provider);
+        const reservedCost = Math.min(estimatedCost, balance);
+        if (reservedCost < 1) {
+          return fail(402, `This call needs about ${estimatedCost.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+        }
         const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {
           userId: k.userId, keyId: k.id, model: modelId, cost: reservedCost, requestId: requestId || null,
         });
         if (!spend.ok) {
           if (spend.error === "BLOCKED") return fail(403, "This account is blocked from spending tokens.");
           if (spend.error === "BAD_KEY") return fail(401, "Invalid or revoked API key");
-          return fail(402, "Not enough tokens. Watch more ads on Videotron to earn more, or invite a friend.");
+          if (spend.error === "INSUFFICIENT") {
+            return fail(402, `This call needs about ${estimatedCost.toLocaleString("en-US")} available tokens. You have ${balance.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+          }
+          return fail(402, "Could not reserve tokens. Try again.");
         }
         if (spend.duplicate) return fail(409, "This Idempotency-Key was already used. Send a new key for a new request.", "duplicate_request", { "x-request-id": requestId });
 
         const usageId = spend.usageId;
         const remaining = Number(spend.remaining ?? 0);
+        type UsageLike = {
+          prompt_tokens?: number; completion_tokens?: number; total_tokens?: number;
+          reasoning_tokens?: number; cache_read_tokens?: number; cache_write_tokens?: number;
+        };
         const refund = async (tokensIn = 0, tokensOut = 0) => { if (usageId) try { await db("refund", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started }); } catch (e) { console.error("refund failed", e); } };
-        const record = async (usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } = {}) => {
+        const freshBalance = async () => {
+          const after = await db<{ user?: { credits: number } } | null>("me", { userId: k.userId }).catch(() => null);
+          return Number(after?.user?.credits ?? Math.max(0, balance - reservedCost));
+        };
+        const record = async (usage: UsageLike = {}) => {
           if (!usageId) return reservedCost;
-          const tokensIn = Number(usage.prompt_tokens ?? 0);
-          const tokensOut = Number(usage.completion_tokens ?? 0);
-          const total = Number(usage.total_tokens ?? (tokensIn + tokensOut));
-          const actualCost = total > 0 ? tokenCostForModel(modelId, total) : reservedCost;
+          const tokensIn = Math.max(0, Number(usage.prompt_tokens ?? 0));
+          const reasoning = Math.max(0, Number(usage.reasoning_tokens ?? 0));
+          const tokensOut = Math.max(0, Number(usage.completion_tokens ?? 0)) + reasoning;
+          const measured = billableTokens(usage);
+          const actualCost = measured > 0 ? measured : reservedCost;
           try { await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started, cost: actualCost }); } catch { /* non-fatal */ }
           return actualCost;
         };
@@ -154,7 +172,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const r = await opencodeChat(gateway, prompt, { timeoutMs: 120_000, retry: true });
           if (!r.ok) { await refund(); logEvent("provider_error", `opencode chat failed (${r.status}) for ${modelId}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
           const billed = await record(r.usage || {});
-          const remainingAfter = Math.max(0, remaining + reservedCost - Number(billed));
+          const remainingAfter = await freshBalance();
           return json({ id: responseId, object: "chat.completion", created, model: modelId, choices: [{ index: 0, message: { role: "assistant", content: r.text }, finish_reason: "stop" }], usage: r.usage, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: gateway, session_id: r.sessionId } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
         };
 
@@ -178,7 +196,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
               if (upstream.ok) {
                 const data = (await upstream.json()) as any;
                 const billed = await record(data?.usage || {});
-                const remainingAfter = Math.max(0, remaining + reservedCost - Number(billed));
+                const remainingAfter = await freshBalance();
                 return json({ ...data, model: modelId, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: model.gateway } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
               }
               // fall through to OpenCode fallback on non-auth upstream error

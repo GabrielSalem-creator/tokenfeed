@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/api/cf.server";
 import { sha256 } from "@/lib/hash";
 import { internalJson, isInternalRequest } from "@/lib/api/internal.server";
-import { REWARD_TOKENS_PER_AD } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, billableTokens, reserveTokensForModel } from "@/lib/rules";
 
 type Step = { name: string; ok: boolean; ms: number; detail?: string | undefined };
 
@@ -238,6 +238,38 @@ export const Route = createFileRoute("/api/internal/selftest")({
               });
               assert(r.ok, r.ok ? "" : `${r.status}: ${r.error}`);
               return r.ok ? `reply ${JSON.stringify(r.text.slice(0, 40))}` : "";
+            });
+
+            await run("chat billing reconciles actual usage", async () => {
+              const { opencodeChat } = await import("@/lib/api/opencode.server");
+              const prompt = "Reply with the single word: pong";
+              const r = await opencodeChat("opencode/big-pickle", prompt, { timeoutMs: 45_000, retry: false });
+              if (!r.ok) throw new Error(`${r.status}: ${r.error}`);
+              const estimate = reserveTokensForModel("big-pickle", [{ role: "user", content: prompt }], 2048, "opencode");
+              const usage = r.usage;
+              const billed = billableTokens(usage);
+              assert(estimate >= billed, `reserve ${estimate} < billable usage ${billed}`);
+              const before = await db<{ user: { credits: number } }>("me", { userId });
+              const start = Number(before.user.credits);
+              const spend = await db<{ ok: boolean; usageId?: string }>("spend", {
+                userId,
+                keyId: null,
+                model: "big-pickle",
+                cost: Math.min(estimate, start),
+                requestId: `selftest-chat-${crypto.randomUUID()}`,
+              });
+              assert(spend.ok && spend.usageId, "reserve spend failed");
+              await db("recordUsage", {
+                usageId: spend.usageId,
+                tokensIn: usage.prompt_tokens,
+                tokensOut: Number(usage.completion_tokens ?? 0) + Number(usage.reasoning_tokens ?? 0),
+                latencyMs: 0,
+                cost: billed,
+              });
+              const after = await db<{ user: { credits: number } }>("me", { userId });
+              const paid = start - Number(after.user.credits);
+              assert(paid === billed, `expected ${billed} charged, got ${paid}`);
+              return `${billed} TK billed, ${estimate} TK reserved`;
             });
           }
         } catch (e) {

@@ -27,7 +27,7 @@ describe("sponsored frequency", () => {
   });
 });
 
-import { MODELS, messagesToPrompt } from "@/lib/rules";
+import { MODELS, billableTokens, messagesToPrompt, reserveTokensForModel } from "@/lib/rules";
 describe("models", () => {
   it("offers all 11 OpenCode models", () => {
     const names = Object.values(MODELS).filter((m) => m.provider === "opencode").map((m) => m.label);
@@ -35,4 +35,23 @@ describe("models", () => {
   });
   it("sends a single user message as-is", () => expect(messagesToPrompt([{ role: "user", content: "hi" }])).toBe("hi"));
   it("flattens a conversation", () => expect(messagesToPrompt([{ role: "system", content: "be brief" }, { role: "user", content: "hi" }])).toBe("SYSTEM: be brief\n\nUSER: hi\n\nASSISTANT:"));
+});
+
+describe("token metering", () => {
+  it("bills input, output and reasoning but not reused cache", () => {
+    expect(billableTokens({
+      prompt_tokens: 2677,
+      completion_tokens: 18,
+      reasoning_tokens: 28,
+      total_tokens: 6819,
+      cache_read_tokens: 4096,
+    })).toBe(2723);
+  });
+  it("falls back to reported total for hosted gateways", () => {
+    expect(billableTokens({ total_tokens: 42 })).toBe(42);
+  });
+  it("reserves for OpenCode hidden context", () => {
+    const reserve = reserveTokensForModel("big-pickle", [{ role: "user", content: "how are you" }], 2048, "opencode");
+    expect(reserve).toBeGreaterThanOrEqual(6000);
+  });
 });

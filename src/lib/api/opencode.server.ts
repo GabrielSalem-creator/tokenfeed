@@ -1,7 +1,14 @@
 import { OPENCODE_BASE_URL } from "@/lib/rules";
 import { cfEnv } from "./cf.server";
 
-export type ChatUsage = { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+export type ChatUsage = {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  reasoning_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+};
 export type ChatOptions = {
   timeoutMs?: number;
   retry?: boolean;
@@ -29,7 +36,18 @@ function headers(): Record<string, string> {
 function usageOf(tokens: Record<string, unknown>): ChatUsage {
   const input = Number(tokens["input"] ?? 0);
   const output = Number(tokens["output"] ?? 0);
-  return { prompt_tokens: input, completion_tokens: output, total_tokens: Number(tokens["total"] ?? input + output) };
+  const reasoning = Number(tokens["reasoning"] ?? 0);
+  const cache = (tokens["cache"] ?? {}) as Record<string, unknown>;
+  const cacheRead = Number(cache["read"] ?? 0);
+  const cacheWrite = Number(cache["write"] ?? 0);
+  return {
+    prompt_tokens: input,
+    completion_tokens: output,
+    reasoning_tokens: reasoning,
+    cache_read_tokens: cacheRead,
+    cache_write_tokens: cacheWrite,
+    total_tokens: Number(tokens["total"] ?? input + output + reasoning + cacheRead + cacheWrite),
+  };
 }
 
 /** Sends one prompt to OpenCode and returns its final reply text. */

@@ -76,10 +76,43 @@ export function tokenCostForModel(model: ModelId, totalTokens: number): number {
   return Math.max(1, Math.ceil(Math.max(0, totalTokens) * m));
 }
 
-export function reserveTokensForModel(model: ModelId, messages: { role?: unknown; content?: unknown }[], requestedMaxOutput?: number): number {
+export type TokenUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  reasoning_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+};
+
+/**
+ * Billable size of a model reply. OpenCode reports hidden cache reads in
+ * `total_tokens`; those are context reuse, not new tokens we should charge for.
+ * Reasoning is generated output, so it counts. Hosted gateways only provide
+ * prompt/completion and fall back cleanly to their reported total.
+ */
+export function billableTokens(usage: TokenUsage): number {
+  const input = Math.max(0, Number(usage.prompt_tokens ?? 0));
+  const output = Math.max(0, Number(usage.completion_tokens ?? 0));
+  const reasoning = Math.max(0, Number(usage.reasoning_tokens ?? 0));
+  const measured = input + output + reasoning;
+  if (measured > 0) return measured;
+  return Math.max(0, Number(usage.total_tokens ?? 0));
+}
+
+export function reserveTokensForModel(
+  model: ModelId,
+  messages: { role?: unknown; content?: unknown }[],
+  requestedMaxOutput?: number,
+  provider: ModelProvider = "lovable",
+): number {
   const prompt = estimatePromptTokens(messages);
   const outCap = Math.max(256, Math.min(16_000, Number(requestedMaxOutput) || 2048));
-  return tokenCostForModel(model, prompt + outCap);
+  // OpenCode injects its own system prompt and tool context. Reserve for it so
+  // a short user message cannot under-reserve a real call. The unused portion
+  // is refunded by recordUsage after the provider reports actual usage.
+  const hiddenContext = provider === "opencode" ? 4096 : 512;
+  return tokenCostForModel(model, prompt + outCap + hiddenContext);
 }
 
 /** Turns OpenAI-style chat messages into one prompt for the OpenCode server. */
