@@ -45,18 +45,19 @@ export const getFeed = createServerFn({ method: "GET" })
 
 export const startWatch = createServerFn({ method: "POST" })
   .middleware([requireAuth])
-  .inputValidator((d) => z.object({ adId: z.string().min(1).max(120), deviceId: z.string().min(8).max(400), signals: signalSchema.optional() }).parse(d))
+  .inputValidator((d) => z.object({ adId: z.string().min(1).max(120), deviceId: z.string().min(8).max(400), minSeconds: z.number().int().min(10).max(60).optional(), signals: signalSchema.optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const n = await (await net()).checkNetwork(context.userId, data.deviceId);
     if (n.blocked) return { ok: false as const, error: n.reason ?? "Account blocked" };
     if (n.vpn) return { ok: false as const, error: "VPN or proxy detected. Turn it off to earn tokens." };
     const meta = await requestMeta();
+    const minSeconds = Math.min(60, Math.max(10, Math.floor(data.minSeconds ?? MIN_WATCH_SECONDS)));
     const r = await db<{ ok: boolean; sessionId?: string; nonce?: string; requiredMs?: number; minBeats?: number; error?: string }>("startWatch", {
-      userId: context.userId, adId: data.adId, minSeconds: MIN_WATCH_SECONDS, deviceHash: n.deviceHash, ipHash: n.ipHash,
+      userId: context.userId, adId: data.adId, minSeconds, deviceHash: n.deviceHash, ipHash: n.ipHash,
       signals: { ...(data.signals ?? {}), ua: meta.ua ?? data.signals?.ua },
     });
     if (!r.ok) return { ok: false as const, error: ({ BLOCKED:"Your account is blocked from earning.", AD_NOT_FOUND:"That video is no longer available.", ALREADY_CREDITED:"You already earned tokens for this ad.", RATE_LIMIT:"Slow down a little — try again in a minute.", AUTOMATION:"We couldn't verify a real browser session." } as Record<string,string>)[r.error ?? ""] ?? "Could not start the video." };
-    return { ok: true as const, sessionId: r.sessionId!, nonce: r.nonce!, requiredMs: Number(r.requiredMs ?? MIN_WATCH_SECONDS*1000), minBeats: Number(r.minBeats ?? 10) };
+    return { ok: true as const, sessionId: r.sessionId!, nonce: r.nonce!, requiredMs: Number(r.requiredMs ?? minSeconds*1000), minBeats: Number(r.minBeats ?? 10) };
   });
 
 const ERR: Record<string, string> = { TOO_FAST: `You need to watch for at least ${MIN_WATCH_SECONDS} seconds.`, ALREADY_CLAIMED: "Already claimed.", ALREADY_CREDITED: "You already earned tokens for this ad.", BLOCKED: "Your account is blocked from earning.", DAILY_LIMIT: "Daily limit reached. Come back tomorrow!", SESSION_NOT_FOUND: "Watch session expired. Reload the ad.", BAD_NONCE: "Watch proof was invalid. Reload the ad.", EXPIRED: "This watch session expired. Reload the ad.", REPLAY: "Watch progress arrived out of order. Reload the ad.", AUTOMATION: "We couldn't verify a real browser session." };

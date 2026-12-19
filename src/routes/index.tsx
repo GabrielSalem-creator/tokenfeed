@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Videotron — Get paid in AI tokens to watch tech ads" },
-      { name: "description", content: "Watch real tech ads, prove you watched, and spend the AI tokens on model calls. No skips, no ads-you-didn't-choose — just real attention, real tokens." },
+      { name: "description", content: "Watch real tech ads, prove you watched, and spend the AI tokens on model calls. Real attention, real tokens." },
       { property: "og:title", content: "Videotron: Get paid to watch." },
       { property: "og:description", content: `${REWARD_TOKENS_PER_AD.toLocaleString()} tokens per verified ad. Spend them in chat or through an OpenAI-compatible API.` },
     ],
@@ -23,39 +23,66 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const compact = (n: number) => n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 
 const SURVEY_KEY = "videotron_survey";
+const SURVEY_SEEN_KEY = "videotron_survey_seen";
 
-type Survey = { role?: string; interests?: string; device?: string };
+type Survey = { role?: string; interests?: string[]; device?: string };
 
 const ROLES = [
-  { id: "student", label: "Student" },
-  { id: "professional", label: "Professional" },
-  { id: "creator", label: "Creator" },
-  { id: "builder", label: "Builder" },
-  { id: "other", label: "Other" },
+  { id: "student", label: "Student", desc: "Learning & side projects" },
+  { id: "professional", label: "Professional", desc: "Work & career" },
+  { id: "creator", label: "Creator", desc: "Content & media" },
+  { id: "builder", label: "Builder", desc: "Coding & products" },
+  { id: "other", label: "Other", desc: "Just browsing" },
 ];
 const INTERESTS = [
-  { id: "ai", label: "AI" },
-  { id: "software", label: "Software" },
-  { id: "gadgets", label: "Gadgets" },
-  { id: "crypto", label: "Crypto" },
-  { id: "design", label: "Design" },
+  { id: "ai", label: "AI", desc: "Artificial intelligence" },
+  { id: "software", label: "Software", desc: "Apps & tools" },
+  { id: "gadgets", label: "Gadgets", desc: "Hardware & gear" },
+  { id: "crypto", label: "Crypto", desc: "Web3 & tokens" },
+  { id: "design", label: "Design", desc: "UI & visuals" },
 ];
 const DEVICES = [
-  { id: "iphone", label: "iPhone" },
-  { id: "android", label: "Android" },
-  { id: "desktop", label: "Desktop" },
-  { id: "tablet", label: "Tablet" },
+  { id: "iphone", label: "iPhone", desc: "Mobile first" },
+  { id: "android", label: "Android", desc: "Mobile first" },
+  { id: "desktop", label: "Desktop", desc: "Mac / PC" },
+  { id: "tablet", label: "Tablet", desc: "iPad & slates" },
 ];
+
+const QUESTIONS = [
+  { q: "role" as keyof Survey, t: "Who are you?", sub: "Pick one so we get you the right ads.", opts: ROLES, multi: false },
+  { q: "interests" as keyof Survey, t: "What interests you?", sub: "Pick all that fit. We'll match what you care about.", opts: INTERESTS, multi: true },
+  { q: "device" as keyof Survey, t: "Main device?", sub: "So videos load and look great.", opts: DEVICES, multi: false },
+] as const;
 
 function Index() {
   const nav = useNavigate();
   const [signedIn, setSignedIn] = useState(false);
   const [tokens, setTokens] = useState<number | null>(null);
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [surveyOpen, setSurveyOpen] = useState(false);
+  const [step, setStep] = useState(0);
   const [survey, setSurvey] = useState<Survey>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const updateFn = useServerFn(updateProfile);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SURVEY_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as Survey;
+        if (p && typeof p === "object") {
+          const next: Survey = {};
+          if (typeof p.role === "string") next.role = p.role;
+          if (Array.isArray(p.interests)) next.interests = p.interests.filter((x): x is string => typeof x === "string");
+          if (typeof p.device === "string") next.device = p.device;
+          setSurvey(next);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const surveyRef = useRef<Survey>({});
+  useEffect(() => { surveyRef.current = survey; }, [survey]);
 
   useEffect(() => {
     let alive = true;
@@ -64,39 +91,66 @@ function Index() {
       if (!alive) return;
       setSignedIn(!!me.user);
       if (me.user) setTokens(Number(me.user.credits ?? 0));
-      // Load any survey already in localStorage.
-      try {
-        const raw = localStorage.getItem(SURVEY_KEY);
-        if (raw) setSurvey(JSON.parse(raw) as Survey);
-      } catch { /* ignore */ }
     })();
     return () => { alive = false; };
   }, []);
 
-  const answer = (q: keyof Survey, value: string) => {
-    setSurvey((s) => ({ ...s, [q]: value }));
-    // Auto-advance through the 3 questions.
-    if (step === 1 && value) setStep(2);
-    else if (step === 2 && value) setStep(3);
-    else if (step === 3 && value) setStep(4);
+  // Show once on first visit (deterministic), and also via CTA.
+  useEffect(() => {
+    try {
+      const seen = localStorage.getItem(SURVEY_SEEN_KEY);
+      const done = localStorage.getItem(SURVEY_KEY);
+      if (!seen && !done) {
+        const t = setTimeout(() => setSurveyOpen(true), 450);
+        return () => clearTimeout(t);
+      }
+    } catch {}
+    return;
+  }, []);
+
+  const answer = useCallback((q: keyof Survey, value: string) => {
+    setSurvey((s) => {
+      let nextState: Survey;
+      if (q === "interests") {
+        const cur = Array.isArray(s.interests) ? s.interests : [];
+        const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
+        nextState = { ...s, interests: next };
+      } else {
+        nextState = { ...s, [q]: value };
+      }
+      try { localStorage.setItem(SURVEY_KEY, JSON.stringify(nextState)); } catch {}
+      return nextState;
+    });
+  }, []);
+
+  const nextQuestion = () => {
+    if (step < QUESTIONS.length - 1) setStep((s) => s + 1);
+    else finishSurvey();
   };
 
-  const isComplete = !!survey.role && !!survey.interests && !!survey.device;
+  const finishSurvey = () => {
+    const complete = !!survey.role && Array.isArray(survey.interests) && survey.interests.length > 0 && !!survey.device;
+    if (!complete) return;
+    try {
+      localStorage.setItem(SURVEY_KEY, JSON.stringify(survey));
+      localStorage.setItem(SURVEY_SEEN_KEY, "1");
+    } catch { /* ignore */ }
+    setSurveyOpen(false);
+    if (signedIn) {
+      void saveProfile();
+    }
+  };
 
   const saveProfile = async () => {
-    if (!signedIn) {
-      try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); } catch { /* ignore */ }
-      setSaved(true);
-      return;
-    }
     setSaving(true);
     try {
       const r = await updateFn({ data: { profile: JSON.stringify(survey) } });
       if (r.ok) {
-        try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); } catch { /* ignore */ }
+        try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch { /* ignore */ }
         setSaved(true);
+        setTimeout(() => setSurveyOpen(false), 500);
       }
-    } catch { /* error handled below */ } finally {
+    } catch { /* best effort */ } finally {
       setSaving(false);
     }
   };
@@ -109,93 +163,61 @@ function Index() {
     }
   };
 
-  const questionData = [
-    { q: "role" as keyof Survey, t: "What best describes you?", opts: ROLES },
-    { q: "interests" as keyof Survey, t: "What tech interests you most?", opts: INTERESTS },
-    { q: "device" as keyof Survey, t: "Main device you watch on?", opts: DEVICES },
-  ] as const;
-  const current = questionData[step - 1];
+  const current = QUESTIONS[step]!;
 
   return (
     <div className="min-h-screen">
       <SiteHeader tokens={signedIn ? tokens : null} />
 
       {/* Hero */}
-      <section className="border-b border-border bg-hero">
-        <div className="mx-auto grid max-w-5xl gap-10 px-5 py-16 md:grid-cols-[1fr_1fr] md:items-start md:py-24 lg:py-32">
-          <div className="animate-vt-rise space-y-6">
-            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Videotron · Attention economy</p>
-            <h1 className="mt-2 font-display text-5xl font-extrabold leading-[0.92] sm:text-6xl lg:text-[6rem]">
-              Get paid in AI tokens<br />
-              for watching tech ads.
+      <section className="border-b border-border bg-hero overflow-hidden">
+        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:py-16 md:grid-cols-[1.05fr_0.95fr] md:items-end md:py-24 lg:py-28">
+          <div className="animate-vt-rise">
+            <div className="inline-flex items-center gap-2 border border-border bg-background/70 px-3 py-2">
+              <span className="h-2 w-2 rounded-full bg-primary" />
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Real ads. Real proof. Real AI tokens.</p>
+            </div>
+
+            <h1 className="mt-6 max-w-[11ch] font-display text-[3.2rem] font-extrabold uppercase leading-[0.88] tracking-[-0.03em] sm:text-6xl md:text-7xl lg:text-[5.6rem]">
+              Turn <span className="text-primary">attention</span><br />
+              into AI tokens.
             </h1>
-            <p className="mt-4 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Watch a short video from a real tech company, describe what you saw in your own words,
-              and earn <span className="text-foreground tabular">{compact(REWARD_TOKENS_PER_AD)} tokens</span>
-              per verified ad. Spend them in site chat or through an OpenAI-compatible API.
+
+            <p className="mt-6 max-w-xl text-[15px] leading-7 text-muted-foreground sm:text-lg">
+              Watch a real tech ad, prove you saw it, and get <span className="font-mono text-foreground tabular">{fmt(REWARD_TOKENS_PER_AD)} tokens</span> for every verified view.
+              Use them in chat or with your own API key.
             </p>
 
-            {/* Survey */}
-            <div className="mt-8 border border-border bg-card shadow-card p-6 md:p-8 space-y-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded bg-primary" /> Tell us about you
-              </p>
-              {step <= 3 && current && (
-                <>
-                  <p className="font-display text-xl font-bold uppercase">{current.t}</p>
-                  <div className="mt-4 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {current.opts.map((o) => (
-                      <Button
-                        key={o.id}
-                        variant={survey[current.q] === o.id ? "default" : "outline"}
-                        size="sm"
-                        className="w-full h-14 font-mono text-xs uppercase tracking-widest leading-none whitespace-nowrap"
-                        onClick={() => answer(current.q, o.id)}
-                      >
-                        {o.label}
-                      </Button>
-                    ))}
-                  </div>
-                  <p className="mt-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                    Question {step} of 3
-                  </p>
-                </>
-              )}
-              {step === 4 && (
-                <div className="text-center">
-                  <p className="font-display text-xl font-bold uppercase">Profile ready.</p>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {survey.role} · {survey.interests} · {survey.device}
-                  </p>
-                  <Button
-                    variant="hero"
-                    size="sm"
-                    disabled={saving}
-                    onClick={saveProfile}
-                    className="mt-5 w-full sm:w-auto"
-                  >
-                    {saving ? "Saving…" : saved ? "Profile saved" : "Save profile"}
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-10 flex flex-wrap gap-3">
-              <Button variant="hero" size="xl" onClick={goWatch}>
-                {signedIn ? "Go to watch" : "Sign in & start watching"}
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <Button variant="hero" size="xl" className="h-14 w-full sm:w-auto px-8" onClick={() => { setSurveyOpen(true); setStep(0); }}>
+                Start in 30 seconds
               </Button>
-              <Button size="xl" variant="outline" asChild><Link to="/docs">Read the API docs</Link></Button>
+              <Button size="xl" variant="outline" className="h-14 w-full sm:w-auto px-8" onClick={goWatch}>
+                {signedIn ? "Open watch feed" : "I already have an account"}
+              </Button>
             </div>
 
-            <dl className="mt-12 grid grid-cols-3 border-t border-border pt-6">
+            <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              <span className="flex items-center gap-2"><span className="text-primary">✓</span>Free to join</span>
+              <span className="flex items-center gap-2"><span className="text-primary">✓</span>{fmt(SIGNUP_BONUS_TOKENS)} bonus tokens</span>
+              <span className="flex items-center gap-2"><span className="text-primary">✓</span>No card needed</span>
+            </div>
+
+            <dl className="mt-10 grid grid-cols-3 gap-0 border-t border-border pt-6">
               <Stat value={compact(REWARD_TOKENS_PER_AD)} label="tokens / ad" />
-              <Stat value="60s" label="proof of watch" />
-              <Stat value={String(Object.keys(MODELS).length)} label="live models" />
+              <Stat value="60s" label="max watch" />
+              <Stat value={String(Object.keys(MODELS).length)} label="AI models" />
             </dl>
           </div>
 
-          <div className="hidden md:block">
+          <div className="relative md:pb-2">
+            <div className="absolute -right-6 -top-6 hidden h-28 w-28 border border-primary/30 md:block" />
+            <div className="absolute -left-4 bottom-10 hidden h-16 w-16 bg-primary/10 md:block" />
             <SessionPanel />
+            <div className="mt-4 grid grid-cols-2 gap-3 md:hidden">
+              <MiniProof label="Payout per ad" value={`+${compact(REWARD_TOKENS_PER_AD)} TK`} />
+              <MiniProof label="Daily limit" value={`${DAILY_AD_LIMIT} ads`} />
+            </div>
           </div>
         </div>
       </section>
@@ -275,6 +297,171 @@ function Index() {
           </div>
         </div>
       </footer>
+
+      {/* iPhone-perfect survey popup — shows once on entry, not randomly. */}
+      {surveyOpen && (
+        <SurveyPopup
+          step={step}
+          survey={survey}
+          question={current}
+          answered={current.multi ? (Array.isArray(survey[current.q]) && (survey[current.q] as string[]).length > 0) : !!survey[current.q]}
+          onSelect={(v: string) => { answer(current.q as keyof Survey, v); }}
+          onNext={nextQuestion}
+          onSkip={() => { localStorage.setItem(SURVEY_SEEN_KEY, "1"); setSurveyOpen(false); }}
+          onClose={() => { localStorage.setItem(SURVEY_SEEN_KEY, "1"); setSurveyOpen(false); }}
+          onSignIn={() => { nav({ to: "/auth", search: { next: "/watch" } }); setSurveyOpen(false); }}
+          saving={saving}
+          saved={saved}
+          onSave={saveProfile}
+          signedIn={signedIn}
+        />
+      )}
+    </div>
+  );
+}
+
+function SurveyPopup({
+  step,
+  survey,
+  question,
+  answered,
+  onSelect,
+  onNext,
+  onSkip,
+  onClose,
+  onSignIn,
+  saving,
+  saved,
+  onSave,
+  signedIn,
+}: {
+  step: number;
+  survey: Survey;
+  question: (typeof QUESTIONS)[number];
+  answered: boolean;
+  onSelect: (v: string) => void;
+  onNext: () => void;
+  onSkip: () => void;
+  onClose: () => void;
+  onSignIn: () => void;
+  saving: boolean;
+  saved: boolean;
+  onSave: () => void;
+  signedIn: boolean;
+}) {
+  const progress = ((step + (answered ? 1 : 0)) / QUESTIONS.length) * 100;
+  const isLast = step === QUESTIONS.length - 1;
+  const isMulti = !!question.multi;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/55 backdrop-blur-[10px] sm:items-center sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-border bg-card shadow-card sm:max-w-[480px] sm:rounded-[28px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* grab handle (mobile) */}
+        <div className="flex justify-center pt-3 sm:hidden">
+          <div className="h-1 w-10 rounded-full bg-border" />
+        </div>
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pb-3 pt-4 sm:px-7 sm:pt-6">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">Quick setup</p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">30 seconds · 3 questions</p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground active:scale-95">
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        {/* Progress */}
+        <div className="px-5 pb-2 sm:px-7">
+          <div className="flex gap-2">
+            {QUESTIONS.map((_, i) => (
+              <div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+                <div className={`h-full rounded-full bg-primary transition-all duration-300 ${i < step ? "w-full" : i === step ? "w-1/2" : "w-0"}`} />
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            Step {step + 1} of {QUESTIONS.length}
+          </p>
+        </div>
+
+        {/* Content */}
+        <div className="overflow-y-auto px-5 pb-4 pt-3 sm:px-7">
+          <h2 className="font-display text-[2rem] font-extrabold uppercase leading-[0.95] tracking-[-0.02em] sm:text-4xl">{question.t}</h2>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{question.sub}</p>
+
+          <div className="mt-6 grid gap-3">
+            {question.opts.map((o) => {
+              const val = survey[question.q];
+              const selected = isMulti ? (Array.isArray(val) && val.includes(o.id)) : val === o.id;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onSelect(o.id)}
+                  className={`flex min-h-[60px] w-full items-center justify-between gap-4 rounded-2xl border px-4 py-3 text-left transition-all duration-150 active:scale-[0.985] ${
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground shadow-[0_0_0_1px_var(--primary)]"
+                      : "border-border bg-background text-foreground hover:border-primary/50"
+                  }`}
+                >
+                  <span className="flex min-w-0 flex-col items-start">
+                    <span className="font-display text-[1.05rem] font-bold uppercase leading-none sm:text-xl">{o.label}</span>
+                    <span className={`mt-1 font-mono text-[10px] uppercase tracking-[0.14em] ${selected ? "text-primary-foreground/75" : "text-muted-foreground"}`}>{o.desc}</span>
+                  </span>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[12px] font-bold transition-colors ${selected ? "border-primary-foreground bg-primary-foreground text-primary" : "border-muted-foreground/30 text-transparent"}`}>
+                    {isMulti ? "✓" : (selected ? "●" : "")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {isMulti && <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">You can pick more than one</p>}
+        </div>
+
+        {/* Footer (thumb zone) */}
+        <div className="border-t border-border bg-card/95 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6">
+          {isLast && answered && signedIn ? (
+            <div className="space-y-3">
+              <Button variant="hero" className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]" disabled={saving} onClick={onSave}>
+                {saving ? "Saving…" : saved ? "Profile saved ✓" : "Save & continue"}
+              </Button>
+              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Maybe later</button>
+            </div>
+          ) : isLast && answered && !signedIn ? (
+            <div className="space-y-3">
+              <Button variant="hero" className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]" onClick={() => { try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch {} onSignIn(); }}>
+                Continue to sign in
+              </Button>
+              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Skip for now</button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Button
+                variant={answered ? "hero" : "outline"}
+                className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]"
+                onClick={onNext}
+                disabled={!answered}
+              >
+                {answered ? (isLast ? "Finish" : "Continue") : (isMulti ? "Pick at least one" : "Pick one to continue")}
+              </Button>
+              <button onClick={onSkip} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Skip survey
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -284,6 +471,15 @@ function Stat({ value, label }: { value: string; label: string }) {
     <div className="border-l border-border pl-3 first:border-0 first:pl-0">
       <dt className="font-mono text-lg font-semibold tabular text-foreground sm:text-2xl">{value}</dt>
       <dd className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{label}</dd>
+    </div>
+  );
+}
+
+function MiniProof({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="border border-border bg-card px-4 py-3">
+      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
+      <p className="mt-1 font-mono text-sm font-semibold tabular text-primary">{value}</p>
     </div>
   );
 }

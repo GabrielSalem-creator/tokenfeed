@@ -56,16 +56,31 @@ function Watch() {
   }, [regFn, feedFn, dashFn]);
 
   const ad = ads?.[idx];
+  const [adDurationSec, setAdDurationSec] = useState<number>(MIN_WATCH_SECONDS);
+  const startedFor = useRef<string>("");
+
+  const beginSession = useCallback((adId: string, seconds: number) => {
+    if (startedFor.current === adId) return;
+    startedFor.current = adId;
+    const minSeconds = Math.min(60, Math.max(10, Math.round(seconds || MIN_WATCH_SECONDS)));
+    startFn({ data: { adId, deviceId: device.current, signals: browserSignals() as any, minSeconds } }).then((r: any) => {
+      if (r.ok) setSession({ id: r.sessionId, nonce: r.nonce, requiredMs: Number(r.requiredMs ?? minSeconds * 1000) });
+      else setBlocked(r.error);
+    }).catch(() => toast.error("Could not start verification"));
+  }, [startFn]);
 
   // start a server-stamped session for each ad
   useEffect(() => {
     if (!ad || blocked) return;
-    setSession(null); setElapsed(0); setVerifiedMs(0); setPhase("watch"); setText(""); typed.current = 0; seq.current = 0; interactions.current = 0;
-    startFn({ data: { adId: ad.id, deviceId: device.current, signals: browserSignals() as any } }).then((r: any) => {
-      if (r.ok) setSession({ id: r.sessionId, nonce: r.nonce, requiredMs: Number(r.requiredMs ?? MIN_WATCH_SECONDS*1000) });
-      else setBlocked(r.error);
-    });
-  }, [ad?.id, blocked, startFn]);
+    startedFor.current = "";
+    setSession(null); setElapsed(0); setVerifiedMs(0); setPhase("watch"); setText(""); typed.current = 0; seq.current = 0; interactions.current = 0; setAdDurationSec(MIN_WATCH_SECONDS);
+    if (ad.platform === "video" && ad.video_url) {
+      const fallback = setTimeout(() => beginSession(ad.id, MIN_WATCH_SECONDS), 2000);
+      return () => clearTimeout(fallback);
+    }
+    beginSession(ad.id, MIN_WATCH_SECONDS);
+    return;
+  }, [ad?.id, ad?.platform, ad?.video_url, blocked, beginSession]);
 
   useEffect(() => {
     const bump = () => { interactions.current += 1; };
@@ -148,8 +163,19 @@ function Watch() {
                 <span>{idx + 1} / {ads.length}</span>
               </div>
               <div className="relative mx-auto aspect-[9/16] max-h-[calc(100dvh-11rem)] overflow-hidden border border-border bg-card shadow-card">
-                <AdPlayer platform={ad.platform} embedId={ad.embed_id} videoUrl={ad.video_url} title={ad.description ?? ad.company} />
-                {ad.sponsored && <span className="absolute left-3 top-3 z-10 bg-primary px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-primary-foreground">Sponsored</span>}
+                <AdPlayer
+                  platform={ad.platform}
+                  embedId={ad.embed_id}
+                  videoUrl={ad.video_url}
+                  title={ad.description ?? ad.company}
+                  onDuration={(s) => {
+                    if (!Number.isFinite(s) || s <= 0) return;
+                    const sec = Math.min(60, Math.max(10, Math.round(s)));
+                    setAdDurationSec(sec);
+                    if (ad.platform === "video") beginSession(ad.id, sec);
+                  }}
+                />
+                {ad.sponsored && <span className="pointer-events-none absolute left-3 top-3 z-10 bg-primary px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-primary-foreground">Sponsored</span>}
                 {phase === "answer" && (
                   <div className="absolute inset-0 flex flex-col justify-end bg-background/95 p-5 animate-vt-rise">
                     <h2 className="font-display text-xl font-bold uppercase">What did you notice?</h2>

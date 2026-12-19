@@ -25,11 +25,13 @@ export function AdPlayer({
   embedId,
   title,
   videoUrl,
+  onDuration,
 }: {
   platform: string;
   embedId: string;
   title: string;
   videoUrl?: string | null;
+  onDuration?: (seconds: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -75,6 +77,7 @@ export function AdPlayer({
         title={title}
         onClick={handleVideoClick}
         onTouchStart={handleVideoClick}
+        onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (onDuration && Number.isFinite(d) && d > 0) onDuration(d); }}
       />
     );
   }
@@ -83,8 +86,7 @@ export function AdPlayer({
       <iframe
         key={embedId}
         className="h-full w-full"
-        // Don't force muted so sound can play once the user interacts.
-        src={`https://www.tiktok.com/player/v1/${embedId}?autoplay=1&loop=1&rel=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&native_context_menu=0&closed_caption=0&music_info=0`}
+        src={`https://www.tiktok.com/embed/v2/${embedId}?lang=en-US&autoplay=1`}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
         allowFullScreen
         title={title}
