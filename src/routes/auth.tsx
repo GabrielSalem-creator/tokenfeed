@@ -1,10 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { GoogleButton } from "@/components/tf/GoogleButton";
 import { Logo } from "@/components/tf/Logo";
 import { fetchMe, safeNext } from "@/lib/auth-client";
 import { SIGNUP_BONUS_TOKENS } from "@/lib/rules";
+import { updateProfile } from "@/lib/api/platform.functions";
+
+const SURVEY_KEY = "videotron_survey";
 
 export const Route = createFileRoute("/auth")({
   validateSearch: z.object({ next: z.string().optional(), error: z.string().optional(), invite: z.string().optional() }),
@@ -36,14 +39,32 @@ function AuthPage() {
   useEffect(() => { if (invite) localStorage.setItem("videotron_invite", invite.trim().toUpperCase()); }, [invite]);
   const nav = useNavigate();
   const target = safeNext(next);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    fetchMe().then((me) => {
-      if (alive && me.user) nav({ to: target });
-    });
+    (async () => {
+      const me = await fetchMe();
+      if (!alive) return;
+      if (me.user) {
+        // Sync any onboarding survey filled on the landing page into the profile.
+        try {
+          const raw = localStorage.getItem(SURVEY_KEY);
+          if (raw && !syncing) {
+            setSyncing(true);
+            try {
+              await updateProfile({ data: { profile: raw } });
+              localStorage.removeItem(SURVEY_KEY);
+            } catch { /* best effort */ } finally {
+              setSyncing(false);
+            }
+          }
+        } catch { /* ignore */ }
+        nav({ to: target });
+      }
+    })();
     return () => { alive = false; };
-  }, [nav, target]);
+  }, [nav, target, syncing]);
 
   return (
     <div className="grid min-h-screen place-items-center bg-hero px-5 py-12">

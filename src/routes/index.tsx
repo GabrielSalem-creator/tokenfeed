@@ -1,15 +1,19 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
+import { fetchMe } from "@/lib/auth-client";
 import { INVITER_BONUS_TOKENS, INVITED_BONUS_TOKENS, MODELS, REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, DAILY_AD_LIMIT } from "@/lib/rules";
+import { updateProfile } from "@/lib/api/platform.functions";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Videotron — Watch tech ads, earn AI tokens" },
-      { name: "description", content: "Watch real tech ads, prove you watched, and spend the AI tokens on model calls." },
-      { property: "og:title", content: "Videotron: Watch. Verify. Get tokens." },
-      { property: "og:description", content: `${REWARD_TOKENS_PER_AD.toLocaleString()} tokens per verified ad. Spend them with an API key or in chat.` },
+      { title: "Videotron — Get paid in AI tokens to watch tech ads" },
+      { name: "description", content: "Watch real tech ads, prove you watched, and spend the AI tokens on model calls. No skips, no ads-you-didn't-choose — just real attention, real tokens." },
+      { property: "og:title", content: "Videotron: Get paid to watch." },
+      { property: "og:description", content: `${REWARD_TOKENS_PER_AD.toLocaleString()} tokens per verified ad. Spend them in chat or through an OpenAI-compatible API.` },
     ],
   }),
   component: Index,
@@ -18,41 +22,189 @@ export const Route = createFileRoute("/")({
 const fmt = (n: number) => n.toLocaleString("en-US");
 const compact = (n: number) => n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 
+const SURVEY_KEY = "videotron_survey";
+
+type Survey = { role?: string; interests?: string; device?: string };
+
+const ROLES = [
+  { id: "student", label: "Student" },
+  { id: "professional", label: "Professional" },
+  { id: "creator", label: "Creator" },
+  { id: "builder", label: "Builder" },
+  { id: "other", label: "Other" },
+];
+const INTERESTS = [
+  { id: "ai", label: "AI" },
+  { id: "software", label: "Software" },
+  { id: "gadgets", label: "Gadgets" },
+  { id: "crypto", label: "Crypto" },
+  { id: "design", label: "Design" },
+];
+const DEVICES = [
+  { id: "iphone", label: "iPhone" },
+  { id: "android", label: "Android" },
+  { id: "desktop", label: "Desktop" },
+  { id: "tablet", label: "Tablet" },
+];
+
 function Index() {
+  const nav = useNavigate();
+  const [signedIn, setSignedIn] = useState(false);
+  const [tokens, setTokens] = useState<number | null>(null);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [survey, setSurvey] = useState<Survey>({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const updateFn = useServerFn(updateProfile);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const me = await fetchMe();
+      if (!alive) return;
+      setSignedIn(!!me.user);
+      if (me.user) setTokens(Number(me.user.credits ?? 0));
+      // Load any survey already in localStorage.
+      try {
+        const raw = localStorage.getItem(SURVEY_KEY);
+        if (raw) setSurvey(JSON.parse(raw) as Survey);
+      } catch { /* ignore */ }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  const answer = (q: keyof Survey, value: string) => {
+    setSurvey((s) => ({ ...s, [q]: value }));
+    // Auto-advance through the 3 questions.
+    if (step === 1 && value) setStep(2);
+    else if (step === 2 && value) setStep(3);
+    else if (step === 3 && value) setStep(4);
+  };
+
+  const isComplete = !!survey.role && !!survey.interests && !!survey.device;
+
+  const saveProfile = async () => {
+    if (!signedIn) {
+      try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); } catch { /* ignore */ }
+      setSaved(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await updateFn({ data: { profile: JSON.stringify(survey) } });
+      if (r.ok) {
+        try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); } catch { /* ignore */ }
+        setSaved(true);
+      }
+    } catch { /* error handled below */ } finally {
+      setSaving(false);
+    }
+  };
+
+  const goWatch = () => {
+    if (!signedIn) {
+      nav({ to: "/auth", search: { next: "/watch" } });
+    } else {
+      nav({ to: "/watch" });
+    }
+  };
+
+  const questionData = [
+    { q: "role" as keyof Survey, t: "What best describes you?", opts: ROLES },
+    { q: "interests" as keyof Survey, t: "What tech interests you most?", opts: INTERESTS },
+    { q: "device" as keyof Survey, t: "Main device you watch on?", opts: DEVICES },
+  ] as const;
+  const current = questionData[step - 1];
+
   return (
     <div className="min-h-screen">
-      <SiteHeader />
+      <SiteHeader tokens={signedIn ? tokens : null} />
 
+      {/* Hero */}
       <section className="border-b border-border bg-hero">
-        <div className="mx-auto grid max-w-6xl gap-14 px-5 py-16 md:grid-cols-[1.05fr_.95fr] md:items-center md:py-24">
-          <div className="animate-vt-rise">
-            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Attention, metered</p>
-            <h1 className="mt-6 font-display text-5xl font-extrabold leading-[0.93] sm:text-6xl lg:text-[5.2rem]">
-              Watch.<br />Verify.<br />Get tokens.
+        <div className="mx-auto grid max-w-5xl gap-10 px-5 py-16 md:grid-cols-[1fr_1fr] md:items-start md:py-24 lg:py-32">
+          <div className="animate-vt-rise space-y-6">
+            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Videotron · Attention economy</p>
+            <h1 className="mt-2 font-display text-5xl font-extrabold leading-[0.92] sm:text-6xl lg:text-[6rem]">
+              Get paid in AI tokens<br />
+              for watching tech ads.
             </h1>
-            <p className="mt-7 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Videotron pays you in AI tokens for real attention. Watch a tech ad for a minute, describe what you saw, and
-              <span className="text-foreground"> {compact(REWARD_TOKENS_PER_AD)} tokens </span>
-              land in your balance. Spend them in chat or through an OpenAI-compatible API.
+            <p className="mt-4 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg">
+              Watch a short video from a real tech company, describe what you saw in your own words,
+              and earn <span className="text-foreground tabular">{compact(REWARD_TOKENS_PER_AD)} tokens</span>
+              per verified ad. Spend them in site chat or through an OpenAI-compatible API.
             </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <Button variant="hero" size="xl" asChild><Link to="/watch">Start earning</Link></Button>
+
+            {/* Survey */}
+            <div className="mt-8 border border-border bg-card shadow-card p-6 md:p-8 space-y-5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded bg-primary" /> Tell us about you
+              </p>
+              {step <= 3 && current && (
+                <>
+                  <p className="font-display text-xl font-bold uppercase">{current.t}</p>
+                  <div className="mt-4 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {current.opts.map((o) => (
+                      <Button
+                        key={o.id}
+                        variant={survey[current.q] === o.id ? "default" : "outline"}
+                        size="sm"
+                        className="w-full h-14 font-mono text-xs uppercase tracking-widest leading-none whitespace-nowrap"
+                        onClick={() => answer(current.q, o.id)}
+                      >
+                        {o.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="mt-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    Question {step} of 3
+                  </p>
+                </>
+              )}
+              {step === 4 && (
+                <div className="text-center">
+                  <p className="font-display text-xl font-bold uppercase">Profile ready.</p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {survey.role} · {survey.interests} · {survey.device}
+                  </p>
+                  <Button
+                    variant="hero"
+                    size="sm"
+                    disabled={saving}
+                    onClick={saveProfile}
+                    className="mt-5 w-full sm:w-auto"
+                  >
+                    {saving ? "Saving…" : saved ? "Profile saved" : "Save profile"}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-10 flex flex-wrap gap-3">
+              <Button variant="hero" size="xl" onClick={goWatch}>
+                {signedIn ? "Go to watch" : "Sign in & start watching"}
+              </Button>
               <Button size="xl" variant="outline" asChild><Link to="/docs">Read the API docs</Link></Button>
             </div>
-            <dl className="mt-12 grid grid-cols-3 border-t border-border pt-5">
+
+            <dl className="mt-12 grid grid-cols-3 border-t border-border pt-6">
               <Stat value={compact(REWARD_TOKENS_PER_AD)} label="tokens / ad" />
               <Stat value="60s" label="proof of watch" />
               <Stat value={String(Object.keys(MODELS).length)} label="live models" />
             </dl>
           </div>
-          <SessionPanel />
+
+          <div className="hidden md:block">
+            <SessionPanel />
+          </div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+      {/* How it works */}
+      <section className="mx-auto max-w-5xl px-5 py-20 md:py-28">
         <div className="flex items-baseline justify-between gap-6 border-b border-border pb-5">
           <h2 className="font-display text-3xl font-bold uppercase sm:text-4xl">The loop</h2>
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">02 / How it works</span>
+          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">How it works</span>
         </div>
         <div className="grid gap-px bg-border md:grid-cols-3">
           {[
@@ -72,8 +224,9 @@ function Index() {
         </p>
       </section>
 
+      {/* Invite */}
       <section className="border-y border-border bg-card">
-        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-16 md:grid-cols-[1fr_auto] md:items-end">
+        <div className="mx-auto grid max-w-5xl gap-8 px-5 py-16 md:grid-cols-[1fr_auto] md:items-end">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Invite</p>
             <h2 className="mt-4 max-w-2xl font-display text-3xl font-bold uppercase leading-tight sm:text-4xl">
@@ -88,10 +241,11 @@ function Index() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-5 py-20">
+      {/* Model access */}
+      <section className="mx-auto max-w-5xl px-5 py-20">
         <div className="flex items-baseline justify-between gap-6 border-b border-border pb-5">
           <h2 className="font-display text-3xl font-bold uppercase sm:text-4xl">Model access</h2>
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">04 / OpenAI-compatible</span>
+          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">OpenAI-compatible</span>
         </div>
         <div className="divide-y border-x border-b">
           {Object.entries(MODELS).slice(0, 6).map(([id, m]) => (
@@ -112,7 +266,7 @@ function Index() {
       </section>
 
       <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-8 font-mono text-[11px] uppercase tracking-widest text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex max-w-5xl flex-col gap-4 px-5 py-8 font-mono text-[11px] uppercase tracking-widest text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <span>© {new Date().getFullYear()} Videotron</span>
           <div className="flex gap-5">
             <Link to="/watch" className="hover:text-foreground">Watch</Link>

@@ -121,3 +121,14 @@ export const revokeApiKey = createServerFn({ method: "POST" })
   .middleware([requireAuth])
   .inputValidator((d) => z.object({ id: z.string().min(1).max(120) }).parse(d))
   .handler(async ({ data, context }) => { await db("revokeKey", { userId: context.userId, id: data.id }); return { ok: true }; });
+
+export const updateProfile = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ profile: z.string().max(2000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const r = await db<{ ok: boolean; error?: string }>("updateProfile", {
+      userId: context.userId, profile: data.profile,
+    });
+    if (!r.ok) return { ok: false as const, error: r.error ?? "Could not save profile." };
+    return { ok: true as const };
+  });

@@ -45,7 +45,7 @@ export class Ledger extends DurableObject {
         display_name TEXT, avatar_url TEXT, credits INTEGER NOT NULL DEFAULT 0,
         ads_watched INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0,
         block_reason TEXT, country TEXT, is_vpn INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT, last_seen_at TEXT
+        profile TEXT, created_at TEXT, last_seen_at TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS fingerprints (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL,
@@ -127,6 +127,7 @@ export class Ledger extends DurableObject {
       ["users", "invite_code", "invite_code TEXT"],
       ["users", "invited_by", "invited_by TEXT"],
       ["users", "invite_claimed_at", "invite_claimed_at TEXT"],
+      ["users", "profile", "profile TEXT"],
       ["watch_sessions", "nonce", "nonce TEXT"],
       ["watch_sessions", "beats", "beats INTEGER NOT NULL DEFAULT 0"],
       ["watch_sessions", "watched_ms", "watched_ms INTEGER NOT NULL DEFAULT 0"],
@@ -227,6 +228,7 @@ export class Ledger extends DurableObject {
       is_vpn: !!u.is_vpn,
       test_account: !!u.test_account,
       invite_code: u.invite_code ?? null,
+      profile: u.profile ?? null,
       created_at: u.created_at,
       last_seen_at: u.last_seen_at,
     };
@@ -483,6 +485,17 @@ export class Ledger extends DurableObject {
     const u = this.userById(userId);
     if (!u) return null;
     return { user: this.publicUser(u), isAdmin: this.isAdmin(u.email) };
+  }
+
+  /** Save the onboarding survey profile (role, interests, device) for a user. */
+  updateProfile(p) {
+    return this.tx(() => {
+      const u = this.userById(p.userId);
+      if (!u) return { ok: false, error: "NO_USER" };
+      const profile = String(p.profile ?? "{}");
+      this.run(`UPDATE users SET profile = ? WHERE id = ?`, profile, p.userId);
+      return { ok: true, profile };
+    });
   }
 
   feed(p) {
@@ -1435,6 +1448,7 @@ export class Ledger extends DurableObject {
     switch (op) {
       case "auth": return this.auth(p);
       case "me": return this.me(p.userId);
+      case "updateProfile": return this.updateProfile(p);
       case "fingerprint": return this.recordFingerprint(p.userId, p.fp);
       case "feed": return this.feed(p);
       case "startWatch": return this.startWatch(p);
