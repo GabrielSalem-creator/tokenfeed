@@ -148,7 +148,7 @@ function Index() {
       if (r.ok) {
         try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch { /* ignore */ }
         setSaved(true);
-        setTimeout(() => setSurveyOpen(false), 500);
+        setTimeout(() => { setSurveyOpen(false); nav({ to: "/watch" }); }, 350);
       }
     } catch { /* best effort */ } finally {
       setSaving(false);
@@ -171,39 +171,40 @@ function Index() {
 
       {/* Hero */}
       <section className="border-b border-border bg-hero overflow-hidden">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:py-16 md:grid-cols-[1.05fr_0.95fr] md:items-end md:py-24 lg:py-28">
+        <div className="mx-auto grid max-w-6xl gap-8 px-5 pb-10 pt-8 sm:gap-10 sm:py-16 md:grid-cols-[1.05fr_0.95fr] md:items-end md:py-24 lg:py-28">
           <div className="animate-vt-rise">
-            <div className="inline-flex items-center gap-2 border border-border bg-background/70 px-3 py-2">
-              <span className="h-2 w-2 rounded-full bg-primary" />
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Real ads. Real proof. Real AI tokens.</p>
+            <div className="inline-flex items-center gap-2 border border-border bg-background/80 px-3 py-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Watch real tech ads. Earn AI tokens.</p>
             </div>
 
-            <h1 className="mt-6 max-w-[11ch] font-display text-[3.2rem] font-extrabold uppercase leading-[0.88] tracking-[-0.03em] sm:text-6xl md:text-7xl lg:text-[5.6rem]">
-              Turn <span className="text-primary">attention</span><br />
-              into AI tokens.
+            <p className="mt-7 font-mono text-[11px] uppercase tracking-[0.22em] text-primary">The attention-to-AI exchange</p>
+            <h1 className="mt-3 max-w-[9.5ch] font-display text-[2.85rem] font-extrabold uppercase leading-[0.86] tracking-[-0.035em] sm:max-w-[11ch] sm:text-6xl md:text-7xl lg:text-[5.8rem]">
+              Watch ads.
+              <span className="block text-primary">Get AI tokens.</span>
             </h1>
 
-            <p className="mt-6 max-w-xl text-[15px] leading-7 text-muted-foreground sm:text-lg">
-              Watch a real tech ad, prove you saw it, and get <span className="font-mono text-foreground tabular">{fmt(REWARD_TOKENS_PER_AD)} tokens</span> for every verified view.
-              Use them in chat or with your own API key.
+            <p className="mt-5 max-w-[34rem] text-[15px] leading-7 text-muted-foreground sm:text-lg">
+              Watch a real tech ad, answer one quick question, and earn <span className="font-mono font-medium text-foreground tabular">{fmt(REWARD_TOKENS_PER_AD)} tokens</span>.
+              Spend them on AI chat and API calls.
             </p>
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <Button variant="hero" size="xl" className="h-14 w-full sm:w-auto px-8" onClick={() => { setSurveyOpen(true); setStep(0); }}>
-                Start in 30 seconds
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button variant="hero" size="xl" className="h-14 w-full justify-center px-8 text-[13px] sm:w-auto" onClick={() => { setSurveyOpen(true); setStep(0); }}>
+                Get started — 30 sec
               </Button>
-              <Button size="xl" variant="outline" className="h-14 w-full sm:w-auto px-8" onClick={goWatch}>
+              <button onClick={goWatch} className="inline-flex h-12 items-center justify-center px-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
                 {signedIn ? "Open watch feed" : "I already have an account"}
-              </Button>
+              </button>
             </div>
 
-            <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              <span className="flex items-center gap-2"><span className="text-primary">✓</span>Free to join</span>
-              <span className="flex items-center gap-2"><span className="text-primary">✓</span>{fmt(SIGNUP_BONUS_TOKENS)} bonus tokens</span>
+            <div className="mt-6 grid grid-cols-1 gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:flex sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
+              <span className="flex items-center gap-2"><span className="text-primary">✓</span>{fmt(SIGNUP_BONUS_TOKENS)} bonus tokens on signup</span>
               <span className="flex items-center gap-2"><span className="text-primary">✓</span>No card needed</span>
+              <span className="flex items-center gap-2"><span className="text-primary">✓</span>Real payouts per verified ad</span>
             </div>
 
-            <dl className="mt-10 grid grid-cols-3 gap-0 border-t border-border pt-6">
+            <dl className="mt-8 grid grid-cols-3 gap-0 border-t border-border pt-5">
               <Stat value={compact(REWARD_TOKENS_PER_AD)} label="tokens / ad" />
               <Stat value="60s" label="max watch" />
               <Stat value={String(Object.keys(MODELS).length)} label="AI models" />
@@ -213,78 +214,94 @@ function Index() {
           <div className="relative md:pb-2">
             <div className="absolute -right-6 -top-6 hidden h-28 w-28 border border-primary/30 md:block" />
             <div className="absolute -left-4 bottom-10 hidden h-16 w-16 bg-primary/10 md:block" />
-            <SessionPanel />
-            <div className="mt-4 grid grid-cols-2 gap-3 md:hidden">
-              <MiniProof label="Payout per ad" value={`+${compact(REWARD_TOKENS_PER_AD)} TK`} />
-              <MiniProof label="Daily limit" value={`${DAILY_AD_LIMIT} ads`} />
+            <div className="hidden md:block">
+              <SessionPanel />
+            </div>
+            <div className="grid gap-3 md:hidden">
+              <div className="border border-border bg-card p-4 shadow-card">
+                <div className="flex items-center justify-between">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">What you get</p>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-primary">Live</p>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <MiniProof label="Per verified ad" value={`+${fmt(REWARD_TOKENS_PER_AD)} TK`} />
+                  <MiniProof label="Signup bonus" value={`+${fmt(SIGNUP_BONUS_TOKENS)} TK`} />
+                  <MiniProof label="Daily limit" value={`${DAILY_AD_LIMIT} ads`} />
+                  <MiniProof label="Spend on" value={`${Object.keys(MODELS).length} models`} />
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* How it works */}
-      <section className="mx-auto max-w-5xl px-5 py-20 md:py-28">
-        <div className="flex items-baseline justify-between gap-6 border-b border-border pb-5">
-          <h2 className="font-display text-3xl font-bold uppercase sm:text-4xl">The loop</h2>
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">How it works</span>
+      <section className="mx-auto max-w-6xl px-5 py-14 sm:py-20 md:py-28">
+        <div className="flex items-end justify-between gap-6 border-b border-border pb-5">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">How it works</p>
+            <h2 className="mt-3 font-display text-3xl font-extrabold uppercase leading-[0.95] sm:text-4xl">Three steps. Real tokens.</h2>
+          </div>
         </div>
         <div className="grid gap-px bg-border md:grid-cols-3">
           {[
-            { n: "01", t: "Watch", d: "A short video from a tech company plays. The session is stamped on our server when it starts." },
-            { n: "02", t: "Prove", d: "Heartbeats confirm the tab stayed visible. In your own words, tell us what the product does." },
-            { n: "03", t: "Spend", d: "Tokens move to your balance. Use them in site chat or with your own API key against live models." },
+            { n: "01", t: "Watch", d: "A short tech ad plays. Your session is verified on our server while you watch." },
+            { n: "02", t: "Prove", d: "Answer one simple question in your own words. No searching, no copy-paste." },
+            { n: "03", t: "Spend", d: "Tokens land in your balance. Use them in chat or through the API." },
           ].map((s) => (
-            <article key={s.n} className="bg-background p-7">
+            <article key={s.n} className="bg-background p-6 sm:p-7">
               <p className="font-mono text-xs text-primary">{s.n}</p>
-              <h3 className="mt-6 font-display text-2xl font-bold uppercase">{s.t}</h3>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{s.d}</p>
+              <h3 className="mt-5 font-display text-2xl font-bold uppercase">{s.t}</h3>
+              <p className="mt-3 text-sm leading-7 text-muted-foreground">{s.d}</p>
             </article>
           ))}
         </div>
-        <p className="mt-5 font-mono text-[11px] leading-relaxed text-muted-foreground">
-          Up to {DAILY_AD_LIMIT} rewarded views per day. One human account, one device. No skips, no pasted answers, no automation.
+        <p className="mt-5 font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-muted-foreground">
+          Up to {DAILY_AD_LIMIT} rewarded ads/day · one real account · no bots
         </p>
       </section>
 
       {/* Invite */}
       <section className="border-y border-border bg-card">
-        <div className="mx-auto grid max-w-5xl gap-8 px-5 py-16 md:grid-cols-[1fr_auto] md:items-end">
+        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:py-16 md:grid-cols-[1fr_auto] md:items-end">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Invite</p>
-            <h2 className="mt-4 max-w-2xl font-display text-3xl font-bold uppercase leading-tight sm:text-4xl">
-              Bring a builder. {fmt(INVITER_BONUS_TOKENS)} tokens each.
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">Invite</p>
+            <h2 className="mt-4 max-w-2xl font-display text-3xl font-extrabold uppercase leading-[0.95] sm:text-4xl">
+              Bring a friend.<br />Both get {fmt(INVITER_BONUS_TOKENS)} tokens.
             </h2>
-            <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Your invite link gives a new person {fmt(INVITED_BONUS_TOKENS)} tokens when they sign up on a real device, and the same amount goes to you.
-              Everyone starts with {fmt(SIGNUP_BONUS_TOKENS)} tokens just for creating an account.
+            <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
+              Share your link. When they sign up, you both get tokens. Everyone also starts with {fmt(SIGNUP_BONUS_TOKENS)} free signup tokens.
             </p>
           </div>
-          <Button variant="hero" size="xl" asChild><Link to="/auth">Get your invite link</Link></Button>
+          <Button variant="hero" size="xl" className="h-14 w-full sm:w-auto" asChild><Link to="/auth">Get my invite link</Link></Button>
         </div>
       </section>
 
       {/* Model access */}
-      <section className="mx-auto max-w-5xl px-5 py-20">
-        <div className="flex items-baseline justify-between gap-6 border-b border-border pb-5">
-          <h2 className="font-display text-3xl font-bold uppercase sm:text-4xl">Model access</h2>
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">OpenAI-compatible</span>
+      <section className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
+        <div className="flex items-end justify-between gap-6 border-b border-border pb-5">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">Spend your tokens</p>
+            <h2 className="mt-3 font-display text-3xl font-extrabold uppercase leading-[0.95] sm:text-4xl">Use real AI models</h2>
+          </div>
+          <span className="hidden font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:block">OpenAI-compatible API</span>
         </div>
         <div className="divide-y border-x border-b">
           {Object.entries(MODELS).slice(0, 6).map(([id, m]) => (
-            <div key={id} className="grid grid-cols-[1fr_auto] items-center gap-4 px-5 py-4 sm:grid-cols-[1fr_auto_auto]">
+            <div key={id} className="grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-4 sm:px-5 sm:grid-cols-[1fr_auto_auto]">
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold uppercase">{m.label}</p>
-                <p className="truncate font-mono text-[11px] text-muted-foreground">{id}</p>
+                <p className="truncate font-mono text-[10px] text-muted-foreground">{id}</p>
               </div>
               <p className="hidden text-sm text-muted-foreground sm:block">{m.desc}</p>
-              <p className="font-mono text-xs tabular text-primary">x{m.multiplier} tokens</p>
+              <p className="font-mono text-[11px] tabular text-primary">x{m.multiplier}</p>
             </div>
           ))}
         </div>
-        <p className="mt-5 font-mono text-[11px] text-muted-foreground">
-          Charges follow measured input + output tokens and the model multiplier. Failed calls are refunded.
+        <p className="mt-5 max-w-2xl text-sm leading-7 text-muted-foreground">
+          Tokens are charged by actual usage (input + output) times the model multiplier. If a call fails, you get refunded.
         </p>
-        <Button variant="outline" className="mt-6" asChild><Link to="/docs">See all models and endpoints</Link></Button>
+        <Button variant="outline" className="mt-6 h-12 w-full sm:w-auto" asChild><Link to="/docs">See models & API docs</Link></Button>
       </section>
 
       <footer className="border-t border-border">
@@ -363,6 +380,7 @@ function SurveyPopup({
       <div
         className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-border bg-card shadow-card sm:max-w-[480px] sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         {/* grab handle (mobile) */}
         <div className="flex justify-center pt-3 sm:hidden">
@@ -432,31 +450,31 @@ function SurveyPopup({
         {/* Footer (thumb zone) */}
         <div className="border-t border-border bg-card/95 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6">
           {isLast && answered && signedIn ? (
-            <div className="space-y-3">
-              <Button variant="hero" className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]" disabled={saving} onClick={onSave}>
-                {saving ? "Saving…" : saved ? "Profile saved ✓" : "Save & continue"}
+            <div className="space-y-2">
+              <Button variant="hero" className="h-14 w-full rounded-xl font-mono text-[12px] uppercase tracking-[0.16em]" disabled={saving} onClick={onSave}>
+                {saving ? "Saving…" : saved ? "Saved ✓" : "Save & start watching"}
               </Button>
-              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Maybe later</button>
+              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Not now</button>
             </div>
           ) : isLast && answered && !signedIn ? (
-            <div className="space-y-3">
-              <Button variant="hero" className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]" onClick={() => { try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch {} onSignIn(); }}>
+            <div className="space-y-2">
+              <Button variant="hero" className="h-14 w-full rounded-xl font-mono text-[12px] uppercase tracking-[0.16em]" onClick={() => { try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch {} onSignIn(); }}>
                 Continue to sign in
               </Button>
-              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Skip for now</button>
+              <p className="px-2 text-center font-mono text-[10px] leading-5 text-muted-foreground">Takes 10 seconds with Google. Then you can watch and earn.</p>
             </div>
           ) : (
             <div className="space-y-2">
               <Button
                 variant={answered ? "hero" : "outline"}
-                className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]"
+                className="h-14 w-full rounded-xl font-mono text-[12px] uppercase tracking-[0.16em]"
                 onClick={onNext}
                 disabled={!answered}
               >
                 {answered ? (isLast ? "Finish" : "Continue") : (isMulti ? "Pick at least one" : "Pick one to continue")}
               </Button>
               <button onClick={onSkip} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                Skip survey
+                Skip for now
               </button>
             </div>
           )}
@@ -477,9 +495,9 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function MiniProof({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border border-border bg-card px-4 py-3">
-      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-sm font-semibold tabular text-primary">{value}</p>
+    <div className="border border-border bg-background px-3 py-3">
+      <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
+      <p className="mt-1.5 font-mono text-[13px] font-semibold tabular text-primary">{value}</p>
     </div>
   );
 }
