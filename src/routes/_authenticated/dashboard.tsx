@@ -94,16 +94,25 @@ function Dashboard() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Referrals</p>
-              <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite a builder</h2>
+              <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite people</h2>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
                 Share your unique link. When a new person joins from it and signs in, you both get {fmt(INVITER_BONUS_TOKENS)} tokens.
               </p>
             </div>
-            <p className="font-mono text-xs tabular text-muted-foreground">
-              Invited: {(data as any).invite?.invitedCount ?? 0} · Earned: {fmt((data as any).invite?.earnedTokens ?? 0)} TK
-            </p>
           </div>
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+
+          <div className="mt-6 grid gap-px bg-border sm:grid-cols-2">
+            <div className="bg-background p-5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">People invited</p>
+              <p className="mt-2 font-mono text-4xl font-semibold tabular text-foreground">{fmt((data as any).invite?.invitedCount ?? 0)}</p>
+            </div>
+            <div className="bg-background p-5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Tokens earned from invites</p>
+              <p className="mt-2 font-mono text-4xl font-semibold tabular text-primary">{fmt((data as any).invite?.earnedTokens ?? 0)}</p>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Input readOnly value={inviteUrl} aria-label="Your invite link" className="font-mono text-xs" />
             <Button variant="outline" disabled={!inviteCode} onClick={() => {
               if (!inviteCode) return;
@@ -133,11 +142,7 @@ function Dashboard() {
               onClick={() => {
                 if (!inviteCode) return;
                 const url = `${window.location.origin}/invite/${inviteCode}`;
-                const text = `GPT-6 access for free on Videotron.
-
-Watch real tech ads, earn AI tokens, and use them on GPT-6 + more.
-
-Join with my link: ${url}`;
+                const text = `GPT-6 access for free on Videotron.\n\nWatch real tech ads, earn AI tokens, and use them on GPT-6 + more.\n\nJoin with my link: ${url}`;
                 void navigator.clipboard.writeText(text);
                 toast.success("Post text copied");
               }}
@@ -155,6 +160,24 @@ Join with my link: ${url}`;
           <p className="mt-4 text-[12px] leading-5 text-muted-foreground">
             Your link is unique to you. Anyone who joins from it gives you both bonus tokens.
           </p>
+
+          <div className="mt-6 border-t border-border pt-5">
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">People you invited</p>
+            <div className="mt-4 divide-y border-y border-border">
+              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number }[]).length === 0 && (
+                <p className="py-4 text-sm text-muted-foreground">No one yet. Post your link and you’ll see them here.</p>
+              )}
+              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number }[]).map((p, i) => (
+                <div key={`${p.created_at}-${i}`} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm text-foreground">{p.name || "User"}</p>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs tabular text-primary">+{fmt(p.reward_tokens)} TK</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
 
         <section className="mt-8 border border-border bg-card p-6 md:p-8">
