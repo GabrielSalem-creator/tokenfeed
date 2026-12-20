@@ -62,23 +62,34 @@ export function AdPlayer({
 
   if (platform === "video" && videoUrl) {
     return (
-      <video
-        ref={videoRef}
-        key={videoUrl}
-        className="h-full w-full bg-background object-contain"
-        src={videoUrl}
-        autoPlay
-        muted={!unmuted}
-        playsInline
-        controls
-        controlsList="nodownload noplaybackrate"
-        disablePictureInPicture
-        loop
-        title={title}
-        onClick={handleVideoClick}
-        onTouchStart={handleVideoClick}
-        onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (onDuration && Number.isFinite(d) && d > 0) onDuration(d); }}
-      />
+      <div className="relative h-full w-full bg-background">
+        <video
+          ref={videoRef}
+          key={videoUrl}
+          className="h-full w-full bg-background object-contain"
+          src={videoUrl}
+          autoPlay
+          muted={!unmuted}
+          playsInline
+          controls
+          controlsList="nodownload noplaybackrate"
+          disablePictureInPicture
+          loop
+          title={title}
+          onClick={handleVideoClick}
+          onTouchStart={handleVideoClick}
+          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (onDuration && Number.isFinite(d) && d > 0) onDuration(d); }}
+        />
+        {!unmuted && (
+          <button
+            type="button"
+            onClick={handleVideoClick}
+            className="absolute bottom-4 left-4 z-10 border border-primary/40 bg-background/90 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary backdrop-blur-sm"
+          >
+            Tap for sound
+          </button>
+        )}
+      </div>
     );
   }
   if (platform === "tiktok") {

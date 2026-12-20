@@ -216,8 +216,11 @@ function Watch() {
                   <div className="flex justify-between py-2.5"><dt className="uppercase tracking-widest text-muted-foreground">Reward</dt><dd className="tabular text-primary">+{REWARD_TOKENS_PER_AD.toLocaleString("en-US")} TK</dd></div>
                   <div className="flex justify-between py-2.5"><dt className="uppercase tracking-widest text-muted-foreground">Proof</dt><dd>{phase === "watch" ? "Pending" : "Verified"}</dd></div>
                 </dl>
-                <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><Volume2 className="h-3.5 w-3.5" /> Tap the video to unmute.</p>
-                <p className="mt-2 text-xs text-muted-foreground">Progress pauses when the tab is hidden.</p>
+                <div className="mt-4 border border-border bg-background px-3 py-3">
+                  <p className="flex items-center gap-2 text-xs text-foreground"><Volume2 className="h-3.5 w-3.5 text-primary" /> Tap the video for sound</p>
+                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Sound may start muted on iPhone until you tap.</p>
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">Progress pauses when the tab is hidden.</p>
               </div>
               <Button variant="outline" className="w-full" disabled={phase !== "reward"} onClick={next}>
                 {phase === "watch" ? <><Lock /> Next locked</> : <><ChevronDown /> Next ad</>}
