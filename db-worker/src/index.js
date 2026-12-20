@@ -919,6 +919,8 @@ export class Ledger extends DurableObject {
     const usage = this.q(`SELECT * FROM api_usage ORDER BY created_at DESC LIMIT 300`);
     const ads = this.q(`SELECT * FROM ads ORDER BY created_at DESC LIMIT 2000`);
     const keys = this.q(`SELECT user_id, revoked FROM api_keys`);
+    const refs = this.q(`SELECT inviter_id, COUNT(*) AS n, COALESCE(SUM(reward_tokens),0) AS tokens FROM referrals GROUP BY inviter_id`);
+    const refByInviter = new Map(refs.map((r) => [r.inviter_id, { count: Number(r.n ?? 0), tokens: Number(r.tokens ?? 0) }]));
     const devices = new Map();
     for (const f of fps) {
       const l = devices.get(f.user_id) ?? [];
@@ -958,6 +960,8 @@ export class Ledger extends DurableObject {
         ...this.publicUser(u),
         devices: (devices.get(u.id) ?? []).map((d) => ({ ...d, is_vpn: !!d.is_vpn })),
         activeKeys: keyCount.get(u.id) ?? 0,
+        invitedCount: (refByInviter.get(u.id) ?? { count: 0 }).count,
+        invitedEarned: (refByInviter.get(u.id) ?? { tokens: 0 }).tokens,
       })),
       activity: [
         ...credits.map((c) => ({

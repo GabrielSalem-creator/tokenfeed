@@ -127,17 +127,19 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
     <div className="space-y-4">
       <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-full pl-9" /></div>
       <div className="overflow-x-auto rounded-3xl glass shadow-card">
-        <table className="w-full min-w-[760px] text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Tokens", "Watched", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+        <table className="w-full min-w-[900px] text-sm">
+          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Tokens", "Watched", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y">
             {list.map((x) => {
               const d = x.devices[0] as any;
+              const invitedCount = Number((x as any).invitedCount ?? 0);
               return (
                 <tr key={x.id} className="cursor-pointer hover:bg-secondary/50" onClick={() => setOpen(x.id)}>
                   <td className="px-4 py-3"><div className="font-medium">{x.display_name}</div><div className="text-xs text-muted-foreground">{x.email}</div></td>
                   <td className="px-4 py-3 text-xs">{d ? <>{[d.city, d.region, d.country].filter(Boolean).join(", ") || "—"}<div className="font-mono text-muted-foreground">{d.ip}</div></> : "—"}</td>
                   <td className="px-4 py-3 font-mono">{Number((x as any).credits ?? (x as any).tokens ?? 0).toLocaleString()}</td>
                   <td className="px-4 py-3 font-mono">{x.ads_watched}</td>
+                  <td className="px-4 py-3 font-mono">{invitedCount}</td>
                   <td className="px-4 py-3 font-mono">{x.activeKeys}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(x.created_at).toLocaleDateString()}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{ago(x.last_seen_at)}</td>
@@ -145,7 +147,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
                 </tr>
               );
             })}
-            {list.length === 0 && <tr><td colSpan={8} className="px-4 py-6 text-muted-foreground">No users.</td></tr>}
+            {list.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-muted-foreground">No users.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -153,11 +155,13 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
         <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
           {u && <>
             <SheetHeader><SheetTitle>{u.display_name}</SheetTitle><p className="text-sm text-muted-foreground">{u.email}</p></SheetHeader>
-            <div className="mt-6 grid grid-cols-3 gap-2 text-center">
+            <div className="mt-6 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).credits ?? (u as any).tokens ?? 0).toLocaleString()}</div><div className="text-xs text-muted-foreground">tokens</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.ads_watched}</div><div className="text-xs text-muted-foreground">watched</div></div>
+              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).invitedCount ?? 0)}</div><div className="text-xs text-muted-foreground">invited</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
             </div>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Invite earnings: <span className="font-mono text-primary">{Number((u as any).invitedEarned ?? 0).toLocaleString()} TK</span></p>
             {u.block_reason && <p className="mt-4 rounded-xl bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
             <div className="mt-6 flex flex-wrap gap-2">
               <Input value={delta} onChange={(e) => setDelta(e.target.value)} className="w-28" inputMode="numeric" />
