@@ -95,13 +95,13 @@ function Index() {
     return () => { alive = false; };
   }, []);
 
-  // Show once on first visit (deterministic), and also via CTA.
+  // Open survey on first visit; CTA also opens it.
   useEffect(() => {
     try {
       const seen = localStorage.getItem(SURVEY_SEEN_KEY);
       const done = localStorage.getItem(SURVEY_KEY);
       if (!seen && !done) {
-        const t = setTimeout(() => setSurveyOpen(true), 450);
+        const t = setTimeout(() => setSurveyOpen(true), 350);
         return () => clearTimeout(t);
       }
     } catch {}
@@ -173,18 +173,19 @@ function Index() {
       <section className="border-b border-border bg-hero overflow-hidden">
         <div className="mx-auto max-w-6xl px-5 pb-8 pt-7 sm:pb-14 sm:pt-14 md:grid md:grid-cols-[1.05fr_0.95fr] md:items-end md:gap-10 md:py-24 lg:py-28">
           <div className="animate-vt-rise">
-            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background/85 px-3 py-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Get paid for real attention</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-primary">Earn tokens for every ad</p>
             </div>
 
-            <h1 className="mt-6 max-w-[8.8ch] font-display text-[3.15rem] font-extrabold uppercase leading-[0.84] tracking-[-0.04em] text-foreground sm:max-w-[10ch] sm:text-6xl md:text-7xl lg:text-[5.9rem]">
-              Watch ads.
-              <span className="mt-1 block text-primary">Earn AI tokens.</span>
+            <p className="mt-8 font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Watch tech ads. Earn AI credits.</p>
+            <h1 className="mt-3 font-display text-[3.4rem] font-extrabold uppercase leading-[0.8] tracking-[-0.05em] text-foreground min-[390px]:text-[3.9rem] sm:text-6xl md:text-7xl lg:text-[6rem]">
+              <span className="block text-primary">{compact(REWARD_TOKENS_PER_AD)}</span>
+              <span className="mt-1 block text-[0.56em] leading-[0.92] tracking-[-0.03em] text-foreground">tokens<br className="sm:hidden" /> per ad</span>
             </h1>
 
-            <p className="mt-5 max-w-[31rem] text-[16px] leading-7 text-muted-foreground sm:text-lg">
-              Watch a real tech ad. Answer one quick question. Get <span className="font-mono font-semibold text-foreground tabular">{fmt(REWARD_TOKENS_PER_AD)}</span> tokens.
+            <p className="mt-5 max-w-[28rem] text-[15px] leading-7 text-muted-foreground sm:max-w-[32rem] sm:text-lg">
+              Watch a real tech ad, answer one quick question, and spend the tokens on AI models.
             </p>
 
             <div className="mt-7 space-y-3">

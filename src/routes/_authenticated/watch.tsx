@@ -32,6 +32,7 @@ function Watch() {
   const regFn = useServerFn(registerDevice);
 
   const [ads, setAds] = useState<Ad[] | null>(null);
+  const [needsSurvey, setNeedsSurvey] = useState(false);
   const [idx, setIdx] = useState(0);
   const [tokens, setTokens] = useState<number | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
@@ -52,6 +53,18 @@ function Watch() {
       if (net.blocked) setBlocked(net.reason ?? "Blocked");
       else if (net.vpn) setBlocked("VPN or proxy detected. Turn it off and reload to earn tokens.");
       setAds(feed.ads); setTokens(Number((dash.profile as any)?.credits ?? (dash.profile as any)?.tokens ?? 0));
+      const profile = (dash.profile as any)?.profile;
+      let hasSurvey = !!profile;
+      if (!hasSurvey) {
+        try {
+          const raw = localStorage.getItem("videotron_survey");
+          if (raw) {
+            const p = JSON.parse(raw);
+            hasSurvey = !!(p?.role && Array.isArray(p?.interests) && p.interests.length > 0 && p?.device);
+          }
+        } catch {}
+      }
+      setNeedsSurvey(!hasSurvey);
     })().catch(() => toast.error("Could not load your feed"));
   }, [regFn, feedFn, dashFn]);
 
@@ -139,7 +152,21 @@ function Watch() {
       <SiteHeader tokens={tokens} />
       {reward && <RewardBurst amount={reward.amount} total={reward.total} onDone={next} />}
       <main className="mx-auto flex max-w-5xl flex-col items-center gap-6 px-4 py-6 md:flex-row md:items-start md:justify-center">
-        {blocked ? (
+        {needsSurvey ? (
+          <div className="mt-10 w-full max-w-md border border-border bg-card p-7 shadow-card">
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">Quick setup</p>
+            <h1 className="mt-3 font-display text-3xl font-extrabold uppercase leading-[0.9]">3 taps before you earn</h1>
+            <p className="mt-3 text-sm leading-7 text-muted-foreground">Answer 3 quick questions so we can match the right ads. No typing, no searching.</p>
+            <div className="mt-6 grid gap-3">
+              <Button variant="hero" className="h-14 w-full font-mono text-xs uppercase tracking-[0.16em]" asChild>
+                <Link to="/">Start setup</Link>
+              </Button>
+              <Button variant="outline" className="h-12 w-full font-mono text-[11px] uppercase tracking-[0.16em]" onClick={() => setNeedsSurvey(false)}>
+                Skip for now
+              </Button>
+            </div>
+          </div>
+        ) : blocked ? (
           <div className="mt-16 max-w-md border border-hot bg-card p-8 text-center">
             <ShieldAlert className="mx-auto h-10 w-10 text-hot" />
             <h1 className="mt-4 font-display text-2xl font-bold uppercase">Earning paused</h1>

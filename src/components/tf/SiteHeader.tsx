@@ -36,7 +36,7 @@ export function SiteHeader({ credits, tokens }: { credits?: number | null; token
               </Link>
             )}
             {signedIn ? (
-              <Button size="sm" variant="ghost" className="hidden font-mono text-[11px] uppercase tracking-widest text-muted-foreground sm:inline-flex" onClick={async () => { await signOut(); nav({ to: "/" }); }}>
+              <Button size="sm" variant="ghost" className="hidden font-mono text-[11px] uppercase tracking-widest text-muted-foreground sm:inline-flex" onClick={async () => { await signOut(); nav({ to: "/" } as any); }}>
                 Sign out
               </Button>
             ) : (
