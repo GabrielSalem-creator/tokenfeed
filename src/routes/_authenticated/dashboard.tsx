@@ -96,7 +96,7 @@ function Dashboard() {
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Referrals</p>
               <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite a builder</h2>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-                Both of you receive {fmt(INVITER_BONUS_TOKENS)} tokens when a new account signs up through this link on a real device.
+                Share your unique link. When a new person joins from it and signs in, you both get {fmt(INVITER_BONUS_TOKENS)} tokens.
               </p>
             </div>
             <p className="font-mono text-xs tabular text-muted-foreground">
@@ -111,6 +111,50 @@ function Dashboard() {
               toast.success("Invite link copied");
             }}>Copy link</Button>
           </div>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+            <Button
+              variant="hero"
+              disabled={!inviteCode}
+              className="font-mono text-[11px] uppercase tracking-[0.14em]"
+              onClick={() => {
+                if (!inviteCode) return;
+                const url = `${window.location.origin}/invite/${inviteCode}`;
+                const text = `GPT-6 access for free on Videotron.\n\nWatch real tech ads, earn AI tokens, and use them on GPT-6 + more.\n\nJoin with my link:`;
+                const intent = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}&related=GabSal8`;
+                window.open(intent, "_blank", "noopener,noreferrer,width=600,height=700");
+              }}
+            >
+              Post on X
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!inviteCode}
+              className="font-mono text-[11px] uppercase tracking-[0.14em]"
+              onClick={() => {
+                if (!inviteCode) return;
+                const url = `${window.location.origin}/invite/${inviteCode}`;
+                const text = `GPT-6 access for free on Videotron.
+
+Watch real tech ads, earn AI tokens, and use them on GPT-6 + more.
+
+Join with my link: ${url}`;
+                void navigator.clipboard.writeText(text);
+                toast.success("Post text copied");
+              }}
+            >
+              Copy post text
+            </Button>
+            <Button
+              variant="outline"
+              className="font-mono text-[11px] uppercase tracking-[0.14em]"
+              onClick={() => window.open("https://x.com/intent/follow?screen_name=GabSal8", "_blank", "noopener,noreferrer")}
+            >
+              Follow @GabSal8
+            </Button>
+          </div>
+          <p className="mt-4 text-[12px] leading-5 text-muted-foreground">
+            Your link is unique to you. Anyone who joins from it gives you both bonus tokens.
+          </p>
         </section>
 
         <section className="mt-8 border border-border bg-card p-6 md:p-8">

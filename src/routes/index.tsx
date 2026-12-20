@@ -197,6 +197,18 @@ function Index() {
               >
                 Start earning {compact(REWARD_TOKENS_PER_AD)} tokens
               </Button>
+              <Button
+                variant="outline"
+                size="xl"
+                className="h-[56px] w-full justify-center rounded-xl px-6 text-[13px] shadow-none sm:w-auto"
+                onClick={() => {
+                  const text = `GPT-6 access for free on Videotron. Watch real tech ads, earn AI tokens, use them on GPT-6 + more.`;
+                  const url = window.location.origin;
+                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}&related=GabSal8`, "_blank", "noopener,noreferrer,width=600,height=700");
+                }}
+              >
+                Post on X
+              </Button>
               <div className="flex items-center justify-between gap-4 sm:justify-start sm:gap-6">
                 <button onClick={goWatch} className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground underline decoration-border underline-offset-4">
                   {signedIn ? "Open watch feed" : "I already have an account"}
