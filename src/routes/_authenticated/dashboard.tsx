@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getDashboard, createApiKey, revokeApiKey } from "@/lib/api/platform.functions";
+import { API_KEY_COOKIE, discordSignInUrl } from "@/lib/auth-client";
+import { formatUsd } from "@/lib/money";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,9 +18,9 @@ const dashQuery = (fn: () => ReturnType<typeof getDashboard>) => queryOptions({ 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({ meta: [
     { title: "Dashboard — Videotron" },
-    { name: "description", content: "Your token balance, API keys and usage." },
+    { name: "description", content: "Your balance, API keys and usage." },
     { property: "og:title", content: "Dashboard — Videotron" },
-    { property: "og:description", content: "Manage your Videotron API keys and tokens." },
+    { property: "og:description", content: "Manage your Videotron balance and API keys." },
   ] }),
   loader: ({ context }) => context.queryClient.ensureQueryData(dashQuery(() => getDashboard())),
   component: Dashboard,
@@ -36,9 +38,16 @@ function Dashboard() {
   const [newKey, setNewKey] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
+  useEffect(() => {
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${API_KEY_COOKIE}=([^;]*)`));
+    if (!match?.[1]) return;
+    setNewKey(decodeURIComponent(match[1]));
+    document.cookie = `${API_KEY_COOKIE}=; Path=/; Max-Age=0; Secure; SameSite=Lax`;
+  }, []);
 
   const p: any = data.profile ?? {};
   const tokens = Number(p.credits ?? p.tokens ?? 0);
+  const hasDiscord = !!p.discord_id;
   const inviteCode = (data as any).invite?.code as string | undefined;
   const inviteUrl = inviteCode ? `${origin || ""}/invite/${inviteCode}` : "Generating your link...";
 
@@ -65,8 +74,8 @@ function Dashboard() {
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Available balance</p>
               <span className="border border-primary px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-primary">Spendable</span>
             </div>
-            <p className="mt-5 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">{fmt(tokens)}</p>
-            <p className="mt-2 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Tokens</p>
+            <p className="mt-5 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">{formatUsd(tokens)}</p>
+            <p className="mt-2 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Ready to spend</p>
             <div className="mt-8 flex flex-wrap gap-3 border-t border-border pt-6">
               <Button variant="hero" asChild><Link to="/watch">Earn more</Link></Button>
               <Button variant="outline" asChild><Link to="/chat">Open chat</Link></Button>
@@ -83,7 +92,7 @@ function Dashboard() {
               {data.earnings.map((e) => (
                 <div key={e.id} className="flex justify-between gap-4 py-2.5">
                   <span className="truncate text-muted-foreground">{e.company ?? "Ad"}</span>
-                  <span className="shrink-0 font-mono tabular text-primary">+{fmt((e as any).tokens ?? (e as any).credits ?? 0)}</span>
+                  <span className="shrink-0 font-mono tabular text-primary">+{formatUsd((e as any).tokens ?? (e as any).credits ?? 0)}</span>
                 </div>
               ))}
             </div>
@@ -96,7 +105,7 @@ function Dashboard() {
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Referrals</p>
               <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite people</h2>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-                Share your unique link. When a new person joins from it and signs in, you both get {fmt(INVITER_BONUS_TOKENS)} tokens.
+                Share your unique link. When a new person joins from it and signs in, you both get {formatUsd(INVITER_BONUS_TOKENS)}.
               </p>
             </div>
           </div>
@@ -107,8 +116,8 @@ function Dashboard() {
               <p className="mt-2 font-mono text-4xl font-semibold tabular text-foreground">{fmt((data as any).invite?.invitedCount ?? 0)}</p>
             </div>
             <div className="bg-background p-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Tokens earned from invites</p>
-              <p className="mt-2 font-mono text-4xl font-semibold tabular text-primary">{fmt((data as any).invite?.earnedTokens ?? 0)}</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Earned from invites</p>
+              <p className="mt-2 font-mono text-4xl font-semibold tabular text-primary">{formatUsd((data as any).invite?.earnedTokens ?? 0)}</p>
             </div>
           </div>
 
@@ -128,7 +137,7 @@ function Dashboard() {
               onClick={() => {
                 if (!inviteCode) return;
                 const url = `${window.location.origin}/invite/${inviteCode}`;
-                const text = `GPT-6 access for free on Videotron.\n\nWatch real tech ads, earn AI tokens, and use them on GPT-6 + more.\n\nJoin with my link:`;
+                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn cash, and spend it on Opus, GPT-6 and more.\n\nJoin with my link:`;
                 const intent = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}&related=GabSal8`;
                 window.open(intent, "_blank", "noopener,noreferrer,width=600,height=700");
               }}
@@ -142,7 +151,7 @@ function Dashboard() {
               onClick={() => {
                 if (!inviteCode) return;
                 const url = `${window.location.origin}/invite/${inviteCode}`;
-                const text = `GPT-6 access for free on Videotron.\n\nWatch real tech ads, earn AI tokens, and use them on GPT-6 + more.\n\nJoin with my link: ${url}`;
+                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn cash, and spend it on Opus, GPT-6 and more.\n\nJoin with my link: ${url}`;
                 void navigator.clipboard.writeText(text);
                 toast.success("Post text copied");
               }}
@@ -158,7 +167,7 @@ function Dashboard() {
             </Button>
           </div>
           <p className="mt-4 text-[12px] leading-5 text-muted-foreground">
-            Your link is unique to you. Anyone who joins from it gives you both bonus tokens.
+            Your link is unique to you. Anyone who joins from it gets you both {formatUsd(INVITER_BONUS_TOKENS)}.
           </p>
 
           <div className="mt-6 border-t border-border pt-5">
@@ -173,7 +182,7 @@ function Dashboard() {
                     <p className="truncate text-sm text-foreground">{p.name || "User"}</p>
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
                   </div>
-                  <span className="shrink-0 font-mono text-xs tabular text-primary">+{fmt(p.reward_tokens)} TK</span>
+                  <span className="shrink-0 font-mono text-xs tabular text-primary">+{formatUsd(p.reward_tokens)}</span>
                 </div>
               ))}
             </div>
@@ -186,11 +195,16 @@ function Dashboard() {
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Credentials</p>
               <h2 className="mt-2 font-display text-2xl font-bold uppercase">API keys</h2>
               <p className="mt-2 text-sm text-muted-foreground">Keys spend from the shared balance above.</p>
+              {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
             </div>
-            <div className="flex gap-2">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-44" />
-              <Button onClick={create}>Create key</Button>
-            </div>
+            {hasDiscord ? (
+              <div className="flex gap-2">
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-44" />
+                <Button onClick={create}>Create key</Button>
+              </div>
+            ) : (
+              <Button asChild><a href={discordSignInUrl("/dashboard", inviteCode ?? undefined)}>Connect Discord</a></Button>
+            )}
           </div>
 
           {newKey && (
@@ -212,7 +226,7 @@ function Dashboard() {
                   <p className="font-mono text-xs text-muted-foreground">{k.prefix}…</p>
                 </div>
                 <div className="flex items-center gap-4">
-                  <span className="font-mono text-xs tabular text-muted-foreground">{fmt((k as any).tokens_used ?? (k as any).credits_used ?? 0)} used</span>
+                  <span className="font-mono text-xs tabular text-muted-foreground">{formatUsd((k as any).tokens_used ?? (k as any).credits_used ?? 0)} used</span>
                   {k.revoked ? <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">Revoked</span> : (
                     <AlertDialog>
                       <AlertDialogTrigger asChild><Button size="sm" variant="ghost" className="text-destructive">Revoke</Button></AlertDialogTrigger>
@@ -241,7 +255,7 @@ function Dashboard() {
                 {data.usage.map((u) => (
                   <tr key={u.id}>
                     <td className="py-3 font-mono text-xs">{u.model}</td>
-                    <td className="py-3 font-mono text-xs tabular">{fmt((u as any).cost_tokens ?? (u as any).cost ?? 0)} TK</td>
+                    <td className="py-3 font-mono text-xs tabular">{formatUsd((u as any).cost_tokens ?? (u as any).cost ?? 0)}</td>
                     <td className="py-3 text-xs text-muted-foreground">{new Date(u.created_at).toLocaleString()}</td>
                   </tr>
                 ))}

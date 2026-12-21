@@ -10,13 +10,14 @@ import { Button } from "@/components/ui/button";
 import { getDeviceId, browserSignals } from "@/lib/device";
 import { MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, REWARD_TOKENS_PER_AD } from "@/lib/rules";
 import { Lock, ChevronDown, ShieldAlert, Volume2 } from "lucide-react";
+import { formatUsd } from "@/lib/money";
 
 export const Route = createFileRoute("/_authenticated/watch")({
   head: () => ({ meta: [
     { title: "Watch & Earn — Videotron" },
-    { name: "description", content: "Watch tech company videos and earn 50,000 tokens each." },
+    { name: "description", content: "Watch tech videos and earn cash each time." },
     { property: "og:title", content: "Watch & Earn — Videotron" },
-    { property: "og:description", content: "Watch tech videos, earn AI API tokens." },
+    { property: "og:description", content: "Watch tech videos, earn cash." },
   ] }),
   component: Watch,
 });
@@ -51,7 +52,7 @@ function Watch() {
       device.current = await getDeviceId();
       const [net, feed, dash] = await Promise.all([regFn({ data: { deviceId: device.current } }), feedFn(), dashFn()]);
       if (net.blocked) setBlocked(net.reason ?? "Blocked");
-      else if (net.vpn) setBlocked("VPN or proxy detected. Turn it off and reload to earn tokens.");
+      else if (net.vpn) setBlocked("VPN or proxy detected. Turn it off and reload to earn cash.");
       setAds(feed.ads); setTokens(Number((dash.profile as any)?.credits ?? (dash.profile as any)?.tokens ?? 0));
       const profile = (dash.profile as any)?.profile;
       let hasSurvey = !!profile;
@@ -179,7 +180,7 @@ function Watch() {
           <div className="mt-16 max-w-md border border-border bg-card p-8 text-center">
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Feed / complete</p>
             <h1 className="mt-3 font-display text-2xl font-bold uppercase">You've seen every ad</h1>
-            <p className="mt-2 text-sm text-muted-foreground">New ads are added regularly. Spend your tokens in the meantime.</p>
+            <p className="mt-2 text-sm text-muted-foreground">New ads are added regularly. Spend your balance in the meantime.</p>
             <Button variant="hero" className="mt-6" asChild><Link to="/dashboard">Open dashboard</Link></Button>
           </div>
         ) : (
@@ -224,7 +225,7 @@ function Watch() {
                     <div className="mt-3 flex items-center justify-between">
                       <span className={`font-mono text-xs tabular ${text.trim().length >= MIN_RESPONSE_CHARS ? "text-primary" : "text-muted-foreground"}`}>{text.trim().length}/{MIN_RESPONSE_CHARS}</span>
                       <Button variant="hero" disabled={submitting || text.trim().length < MIN_RESPONSE_CHARS} onClick={submit}>
-                        {submitting ? "Verifying..." : `Claim +${REWARD_TOKENS_PER_AD.toLocaleString("en-US")}`}
+                        {submitting ? "Verifying..." : `Claim +${formatUsd(REWARD_TOKENS_PER_AD)}`}
                       </Button>
                     </div>
                   </div>
@@ -240,7 +241,7 @@ function Watch() {
                 </div>
                 <div className="mt-4 h-1 bg-secondary"><div className="h-full bg-primary transition-[width] duration-1000" style={{ width: `${pct}%` }} /></div>
                 <dl className="mt-6 divide-y border-y border-border font-mono text-xs">
-                  <div className="flex justify-between py-2.5"><dt className="uppercase tracking-widest text-muted-foreground">Reward</dt><dd className="tabular text-primary">+{REWARD_TOKENS_PER_AD.toLocaleString("en-US")} TK</dd></div>
+                  <div className="flex justify-between py-2.5"><dt className="uppercase tracking-widest text-muted-foreground">Reward</dt><dd className="tabular text-primary">+{formatUsd(REWARD_TOKENS_PER_AD)}</dd></div>
                   <div className="flex justify-between py-2.5"><dt className="uppercase tracking-widest text-muted-foreground">Proof</dt><dd>{phase === "watch" ? "Pending" : "Verified"}</dd></div>
                 </dl>
                 <div className="mt-4 border border-border bg-background px-3 py-3">

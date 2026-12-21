@@ -22,7 +22,7 @@ export const Route = createFileRoute("/api/public/v1/models")({
           object: "model",
           name: m.label,
           owned_by: m.provider === "opencode" ? "opencode" : "videotron",
-          pricing: { unit: "tokens", multiplier: m.multiplier, note: "Charged tokens = ceil((prompt+completion tokens) * multiplier). Balance is in tokens." },
+          pricing: { unit: "usd", multiplier: m.multiplier, note: "Billed against your dollar balance. cost_usd and remaining_usd are returned with every call." },
           description: m.desc,
           provider: m.provider,
           capabilities: { vision: "vision" in m ? !!m.vision : false, chat: true },

@@ -6,7 +6,7 @@ export const Route = createFileRoute("/invite/$code")({
   head: () => ({
     meta: [
       { title: "Invite — Videotron" },
-      { name: "description", content: "Join Videotron with an invite and get bonus AI tokens." },
+      { name: "description", content: "Join Videotron with an invite and get bonus cash." },
     ],
   }),
   component: Invite,

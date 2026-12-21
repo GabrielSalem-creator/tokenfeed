@@ -23,6 +23,8 @@ import { Route as InviteCodeRouteImport } from './routes/invite.$code'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthMeRouteImport } from './routes/api/auth/me'
 import { Route as ApiInternalSelftestRouteImport } from './routes/api/internal/selftest'
+import { Route as ApiAuthDiscordCallbackRouteImport } from './routes/api/auth/discord/callback'
+import { Route as ApiAuthDiscordStartRouteImport } from './routes/api/auth/discord/start'
 import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api/auth/google/callback'
 import { Route as ApiAuthGoogleStartRouteImport } from './routes/api/auth/google/start'
 import { Route as ApiInternalAgentTickRouteImport } from './routes/api/internal/agent/tick'
@@ -99,6 +101,16 @@ const ApiInternalSelftestRoute = ApiInternalSelftestRouteImport.update({
   path: '/api/internal/selftest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthDiscordCallbackRoute = ApiAuthDiscordCallbackRouteImport.update({
+  id: '/api/auth/discord/callback',
+  path: '/api/auth/discord/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthDiscordStartRoute = ApiAuthDiscordStartRouteImport.update({
+  id: '/api/auth/discord/start',
+  path: '/api/auth/discord/start',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthGoogleCallbackRoute = ApiAuthGoogleCallbackRouteImport.update({
   id: '/api/auth/google/callback',
   path: '/api/auth/google/callback',
@@ -145,6 +157,8 @@ export interface FileRoutesByFullPath {
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
   '/api/internal/selftest': typeof ApiInternalSelftestRoute
+  '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/auth/discord/start': typeof ApiAuthDiscordStartRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
@@ -166,6 +180,8 @@ export interface FileRoutesByTo {
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
   '/api/internal/selftest': typeof ApiInternalSelftestRoute
+  '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/auth/discord/start': typeof ApiAuthDiscordStartRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
@@ -189,6 +205,8 @@ export interface FileRoutesById {
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
   '/api/internal/selftest': typeof ApiInternalSelftestRoute
+  '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/auth/discord/start': typeof ApiAuthDiscordStartRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
@@ -212,6 +230,8 @@ export interface FileRouteTypes {
     | '/api/auth/logout'
     | '/api/auth/me'
     | '/api/internal/selftest'
+    | '/api/auth/discord/callback'
+    | '/api/auth/discord/start'
     | '/api/auth/google/callback'
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
@@ -233,6 +253,8 @@ export interface FileRouteTypes {
     | '/api/auth/logout'
     | '/api/auth/me'
     | '/api/internal/selftest'
+    | '/api/auth/discord/callback'
+    | '/api/auth/discord/start'
     | '/api/auth/google/callback'
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
@@ -255,6 +277,8 @@ export interface FileRouteTypes {
     | '/api/auth/logout'
     | '/api/auth/me'
     | '/api/internal/selftest'
+    | '/api/auth/discord/callback'
+    | '/api/auth/discord/start'
     | '/api/auth/google/callback'
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
@@ -273,6 +297,8 @@ export interface RootRouteChildren {
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
   ApiAuthMeRoute: typeof ApiAuthMeRoute
   ApiInternalSelftestRoute: typeof ApiInternalSelftestRoute
+  ApiAuthDiscordCallbackRoute: typeof ApiAuthDiscordCallbackRoute
+  ApiAuthDiscordStartRoute: typeof ApiAuthDiscordStartRoute
   ApiAuthGoogleCallbackRoute: typeof ApiAuthGoogleCallbackRoute
   ApiAuthGoogleStartRoute: typeof ApiAuthGoogleStartRoute
   ApiInternalAgentTickRoute: typeof ApiInternalAgentTickRoute
@@ -381,6 +407,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalSelftestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/discord/callback': {
+      id: '/api/auth/discord/callback'
+      path: '/api/auth/discord/callback'
+      fullPath: '/api/auth/discord/callback'
+      preLoaderRoute: typeof ApiAuthDiscordCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/discord/start': {
+      id: '/api/auth/discord/start'
+      path: '/api/auth/discord/start'
+      fullPath: '/api/auth/discord/start'
+      preLoaderRoute: typeof ApiAuthDiscordStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/google/callback': {
       id: '/api/auth/google/callback'
       path: '/api/auth/google/callback'
@@ -455,6 +495,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
   ApiAuthMeRoute: ApiAuthMeRoute,
   ApiInternalSelftestRoute: ApiInternalSelftestRoute,
+  ApiAuthDiscordCallbackRoute: ApiAuthDiscordCallbackRoute,
+  ApiAuthDiscordStartRoute: ApiAuthDiscordStartRoute,
   ApiAuthGoogleCallbackRoute: ApiAuthGoogleCallbackRoute,
   ApiAuthGoogleStartRoute: ApiAuthGoogleStartRoute,
   ApiInternalAgentTickRoute: ApiInternalAgentTickRoute,

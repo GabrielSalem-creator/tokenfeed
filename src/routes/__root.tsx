@@ -43,8 +43,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Videotron: Watch ads. Earn AI tokens." },
-      { name: "description", content: "Watch short tech ads, prove you watched, and spend AI tokens with an API key or in chat." },
+      { title: "Videotron: Watch ads. Earn cash." },
+      { name: "description", content: "Watch short tech ads, prove you watched, and spend the cash with an API key or in chat." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

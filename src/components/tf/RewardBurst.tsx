@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatUsd } from "@/lib/money";
 
 export function RewardBurst({ amount, total, onDone }: { amount: number; total: number; onDone: () => void }) {
   const [shown, setShown] = useState(total - amount);
@@ -20,11 +21,11 @@ export function RewardBurst({ amount, total, onDone }: { amount: number; total: 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-background/95 px-5">
       <div className="w-full max-w-md border border-primary bg-card p-8 text-center shadow-card">
-        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Reward / credited</p>
-        <p className="mt-6 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">+{amount.toLocaleString("en-US")}</p>
-        <p className="mt-2 font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Tokens earned</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Reward / paid</p>
+        <p className="mt-6 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">+{formatUsd(amount)}</p>
+        <p className="mt-2 font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Cash earned</p>
         <div className="mt-8 border-t border-border pt-5 font-mono text-sm tabular text-muted-foreground">
-          Balance <span className="ml-2 text-primary">{shown.toLocaleString("en-US")} TK</span>
+          Balance <span className="ml-2 text-primary">{formatUsd(shown)}</span>
         </div>
       </div>
     </div>

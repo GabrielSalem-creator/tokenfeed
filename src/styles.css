@@ -52,39 +52,39 @@
 }
 
 /*
-  Visual direction: a broadcast console. Warm ink, paper white, one signal
-  orange. Hard 1px rules, square corners, tabular numbers, no glow.
+  Visual direction: a broadcast console. Ink, bone, one cold signal.
+  Hard 1px rules, square corners, tabular numbers, no glow.
 */
 :root {
   --radius: 4px;
-  --background: oklch(0.15 0.008 80);
-  --foreground: oklch(0.95 0.012 85);
-  --card: oklch(0.19 0.009 80);
-  --card-foreground: oklch(0.95 0.012 85);
-  --popover: oklch(0.19 0.009 80);
-  --popover-foreground: oklch(0.95 0.012 85);
-  --primary: oklch(0.76 0.17 48);
-  --primary-foreground: oklch(0.16 0.03 45);
-  --secondary: oklch(0.23 0.01 80);
-  --secondary-foreground: oklch(0.95 0.012 85);
-  --muted: oklch(0.21 0.008 80);
-  --muted-foreground: oklch(0.70 0.012 80);
-  --accent: oklch(0.83 0.11 90);
-  --accent-foreground: oklch(0.16 0.02 85);
-  --hot: oklch(0.68 0.19 28);
+  --background: oklch(0.15 0.008 250);
+  --foreground: oklch(0.95 0.012 250);
+  --card: oklch(0.19 0.009 250);
+  --card-foreground: oklch(0.95 0.012 250);
+  --popover: oklch(0.19 0.009 250);
+  --popover-foreground: oklch(0.95 0.012 250);
+  --primary: oklch(0.86 0.09 225);
+  --primary-foreground: oklch(0.14 0.02 250);
+  --secondary: oklch(0.23 0.01 250);
+  --secondary-foreground: oklch(0.95 0.012 250);
+  --muted: oklch(0.21 0.008 250);
+  --muted-foreground: oklch(0.70 0.012 250);
+  --accent: oklch(0.85 0.02 250);
+  --accent-foreground: oklch(0.16 0.02 250);
+  --hot: oklch(0.75 0.06 225);
   --destructive: oklch(0.62 0.20 25);
   --destructive-foreground: oklch(0.98 0 0);
   --border: oklch(1 0 0 / 14%);
   --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.76 0.17 48 / 70%);
-  --sidebar: oklch(0.17 0.008 80);
-  --sidebar-foreground: oklch(0.95 0.012 85);
-  --sidebar-primary: oklch(0.76 0.17 48);
-  --sidebar-primary-foreground: oklch(0.16 0.03 45);
-  --sidebar-accent: oklch(0.23 0.01 80);
-  --sidebar-accent-foreground: oklch(0.95 0.012 85);
+  --ring: oklch(0.86 0.09 225 / 70%);
+  --sidebar: oklch(0.17 0.008 250);
+  --sidebar-foreground: oklch(0.95 0.012 250);
+  --sidebar-primary: oklch(0.86 0.09 225);
+  --sidebar-primary-foreground: oklch(0.14 0.02 250);
+  --sidebar-accent: oklch(0.23 0.01 250);
+  --sidebar-accent-foreground: oklch(0.95 0.012 250);
   --sidebar-border: oklch(1 0 0 / 14%);
-  --sidebar-ring: oklch(0.76 0.17 48 / 70%);
+  --sidebar-ring: oklch(0.86 0.09 225 / 70%);
 }
 
 @layer base {
@@ -126,3 +126,7 @@
 /* Google brand button (dark theme per Google guidelines) */
 .google-btn { background: #131314; border: 1px solid #8E918F; color: #E3E3E3; font-family: "Google Sans", var(--font-sans); }
 .google-btn:hover { background: #1c1c1e; }
+
+/* Discord brand button */
+.discord-btn { background: #5865f2; border: 1px solid #5865f2; color: #fff; font-family: var(--font-sans); }
+.discord-btn:hover { background: #4752c4; border-color: #4752c4; }

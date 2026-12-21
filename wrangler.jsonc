@@ -12,7 +12,10 @@
   "rules": [{ "type": "ESModule", "globs": ["**/*.mjs", "**/*.js"] }],
   "observability": { "enabled": true },
   "vars": {
-    "ADMIN_EMAILS": "gsal4066@gmail.com"
+    "ADMIN_EMAILS": "gsal4066@gmail.com",
+    "DISCORD_CLIENT_ID": "1584619455856644120",
+    "DISCORD_GUILD_ID": "1402693026488385667",
+    "DISCORD_REDIRECT_URI": "https://videotron.dev/api/auth/discord/callback"
   },
   "services": [{ "binding": "DB", "service": "tokenfeed-db" }],
   "kv_namespaces": [{ "binding": "CACHE", "id": "b2ba77c4e7dc4fe4b5e732636094011f" }]

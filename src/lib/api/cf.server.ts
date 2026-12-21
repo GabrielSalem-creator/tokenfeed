@@ -15,6 +15,11 @@ export type CfEnv = {
   SESSION_SECRET: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
+  DISCORD_GUILD_ID?: string;
+  DISCORD_REDIRECT_URI?: string;
+  DISCORD_BOT_TOKEN?: string;
   LOVABLE_API_KEY?: string;
   OPENCODE_VPS_KEY?: string;
   TWITTER_BEARER_TOKEN?: string;

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, adjustTokens, saveSettings } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
+import { formatUsd, tokensFromUsd } from "@/lib/money";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -78,7 +79,7 @@ function Admin() {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat icon={Users} label="Users" value={data.stats.users} />
               <Stat icon={Eye} label="Ads watched" value={data.stats.adsWatched} />
-              <Stat icon={Coins} label="Tokens held" value={((data.stats as any).tokensOutstanding ?? (data.stats as any).creditsOutstanding ?? 0)} />
+              <Stat icon={Coins} label="Balance held" value={formatUsd((data.stats as any).tokensOutstanding ?? (data.stats as any).creditsOutstanding ?? 0)} />
               <Stat icon={Activity} label="Recent API calls" value={data.stats.apiCalls} />
               <Stat icon={Film} label="Active videos" value={data.stats.ads} />
               <Stat icon={ShieldAlert} label="Blocked users" value={data.stats.blocked} />
@@ -119,7 +120,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const blockFn = useServerFn(setUserBlocked);
   const creditFn = useServerFn(adjustTokens);
-  const [delta, setDelta] = useState("1000");
+  const [delta, setDelta] = useState("5");
   const list = useMemo(() => data.users.filter((u) => !q || `${u.email} ${u.display_name} ${u.devices.map((d: any) => `${d.ip} ${d.city} ${d.country}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [q, data.users]);
   const u = data.users.find((x) => x.id === open);
 
@@ -128,7 +129,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
       <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-full pl-9" /></div>
       <div className="overflow-x-auto rounded-3xl glass shadow-card">
         <table className="w-full min-w-[900px] text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Tokens", "Watched", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Balance", "Watched", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y">
             {list.map((x) => {
               const d = x.devices[0] as any;
@@ -137,7 +138,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
                 <tr key={x.id} className="cursor-pointer hover:bg-secondary/50" onClick={() => setOpen(x.id)}>
                   <td className="px-4 py-3"><div className="font-medium">{x.display_name}</div><div className="text-xs text-muted-foreground">{x.email}</div></td>
                   <td className="px-4 py-3 text-xs">{d ? <>{[d.city, d.region, d.country].filter(Boolean).join(", ") || "—"}<div className="font-mono text-muted-foreground">{d.ip}</div></> : "—"}</td>
-                  <td className="px-4 py-3 font-mono">{Number((x as any).credits ?? (x as any).tokens ?? 0).toLocaleString()}</td>
+                  <td className="px-4 py-3 font-mono">{formatUsd(Number((x as any).credits ?? (x as any).tokens ?? 0))}</td>
                   <td className="px-4 py-3 font-mono">{x.ads_watched}</td>
                   <td className="px-4 py-3 font-mono">{invitedCount}</td>
                   <td className="px-4 py-3 font-mono">{x.activeKeys}</td>
@@ -156,20 +157,20 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
           {u && <>
             <SheetHeader><SheetTitle>{u.display_name}</SheetTitle><p className="text-sm text-muted-foreground">{u.email}</p></SheetHeader>
             <div className="mt-6 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).credits ?? (u as any).tokens ?? 0).toLocaleString()}</div><div className="text-xs text-muted-foreground">tokens</div></div>
+              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{formatUsd(Number((u as any).credits ?? (u as any).tokens ?? 0))}</div><div className="text-xs text-muted-foreground">balance</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.ads_watched}</div><div className="text-xs text-muted-foreground">watched</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).invitedCount ?? 0)}</div><div className="text-xs text-muted-foreground">invited</div></div>
               <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
             </div>
-            <p className="mt-2 text-center text-xs text-muted-foreground">Invite earnings: <span className="font-mono text-primary">{Number((u as any).invitedEarned ?? 0).toLocaleString()} TK</span></p>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Invite earnings: <span className="font-mono text-primary">{formatUsd(Number((u as any).invitedEarned ?? 0))}</span></p>
             {u.block_reason && <p className="mt-4 rounded-xl bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
             <div className="mt-6 flex flex-wrap gap-2">
-              <Input value={delta} onChange={(e) => setDelta(e.target.value)} className="w-28" inputMode="numeric" />
-              <Button variant="glass" size="sm" onClick={async () => { await creditFn({ data: { id: u.id, delta: parseInt(delta) || 0 } }); toast.success("Tokens updated"); refresh(); }}>Add / remove tokens</Button>
+              <Input value={delta} onChange={(e) => setDelta(e.target.value)} className="w-28" inputMode="decimal" aria-label="Dollar adjustment" />
+              <Button variant="glass" size="sm" onClick={async () => { await creditFn({ data: { id: u.id, delta: tokensFromUsd(Number(delta) || 0) } }); toast.success("Balance updated"); refresh(); }}>Add / remove $</Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild><Button size="sm" variant={u.blocked ? "glass" : "destructive"}>{u.blocked ? "Unblock" : "Block"}</Button></AlertDialogTrigger>
                 <AlertDialogContent>
-                  <AlertDialogHeader><AlertDialogTitle>{u.blocked ? "Unblock" : "Block"} {u.email}?</AlertDialogTitle><AlertDialogDescription>{u.blocked ? "They'll be able to earn tokens again." : "They won't be able to earn or spend tokens."}</AlertDialogDescription></AlertDialogHeader>
+                  <AlertDialogHeader><AlertDialogTitle>{u.blocked ? "Unblock" : "Block"} {u.email}?</AlertDialogTitle><AlertDialogDescription>{u.blocked ? "They'll be able to earn again." : "They won't be able to earn or spend."}</AlertDialogDescription></AlertDialogHeader>
                   <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={async () => { await blockFn({ data: { id: u.id, blocked: !u.blocked } }); refresh(); }}>Confirm</AlertDialogAction></AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

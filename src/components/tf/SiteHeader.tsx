@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { fetchMe, signOut } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
+import { formatUsd } from "@/lib/money";
 
 export function SiteHeader({ credits, tokens }: { credits?: number | null; tokens?: number | null }) {
   const [signedIn, setSignedIn] = useState(false);
@@ -32,7 +33,7 @@ export function SiteHeader({ credits, tokens }: { credits?: number | null; token
           <div className="flex shrink-0 items-center gap-2">
             {value !== null && (
               <Link to="/dashboard" className="border border-border bg-card px-2.5 py-1.5 font-mono text-[11px] tabular text-primary hover:border-primary sm:px-3 sm:text-xs">
-                {Number(value).toLocaleString()} <span className="text-muted-foreground">TK</span>
+                {formatUsd(Number(value))}
               </Link>
             )}
             {signedIn ? (

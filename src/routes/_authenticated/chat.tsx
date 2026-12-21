@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { MODELS, reserveTokensForModel } from "@/lib/rules";
 import { chatCompletion } from "@/lib/api/chat.functions";
 import { getDashboard } from "@/lib/api/platform.functions";
+import { formatUsd } from "@/lib/money";
 
 const dq = (fn: () => ReturnType<typeof getDashboard>) => queryOptions({ queryKey: ["dashboard"], queryFn: () => fn() });
 export const Route = createFileRoute("/_authenticated/chat")({
-  head: () => ({ meta: [{ title: "Chat — Videotron" }, { name: "description", content: "Chat with AI models using your Videotron token balance." }] }),
+  head: () => ({ meta: [{ title: "Chat — Videotron" }, { name: "description", content: "Chat with AI models using your Videotron balance." }] }),
   loader: ({ context }) => context.queryClient.ensureQueryData(dq(() => getDashboard())),
   component: ChatPage,
 });
@@ -27,7 +28,7 @@ function ChatPage() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [lastCost, setLastCost] = useState<number | null>(null);
-  const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", content: "Ready. Ask a question. Each call spends tokens from your balance." }]);
+  const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", content: "Ready. Ask a question. Each call spends your balance." }]);
   const tokens = Number((data.profile as any)?.credits ?? (data.profile as any)?.tokens ?? 0);
   const active = MODELS[model as keyof typeof MODELS];
   const estimate = reserveTokensForModel(model as keyof typeof MODELS, msgs as any, 2048, active?.provider ?? "lovable");
@@ -65,9 +66,9 @@ function ChatPage() {
           </div>
           <div className="bg-card p-4 md:w-56">
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Rate / balance</p>
-            <p className="mt-2 font-mono text-sm tabular"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {tokens.toLocaleString("en-US")} TK</p>
+            <p className="mt-2 font-mono text-sm tabular"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {formatUsd(tokens)}</p>
             <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-              Reserve ~{estimate.toLocaleString("en-US")} TK{lastCost !== null ? ` · last ${lastCost.toLocaleString("en-US")} TK` : ""}
+              Reserve ~{formatUsd(estimate)}{lastCost !== null ? ` · last ${formatUsd(lastCost)}` : ""}
             </p>
           </div>
         </div>

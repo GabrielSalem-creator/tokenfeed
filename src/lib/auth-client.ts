@@ -1,3 +1,6 @@
+/** Short-lived, non-HttpOnly cookie used only to show a freshly created API key once. */
+export const API_KEY_COOKIE = "tf_key_once";
+
 export type MeUser = {
   id: string;
   email: string;
@@ -9,6 +12,8 @@ export type MeUser = {
   block_reason: string | null;
   country: string | null;
   is_vpn: boolean;
+  discord_id?: string | null;
+  joined_guild?: boolean;
   created_at: string;
   last_seen_at: string;
 };
@@ -39,6 +44,13 @@ export function googleSignInUrl(next?: string | null, invite?: string | null): s
   const params = new URLSearchParams({ next: safeNext(next) });
   if (code) params.set("invite", code);
   return `/api/auth/google/start?${params.toString()}`;
+}
+
+export function discordSignInUrl(next?: string | null, invite?: string | null): string {
+  const code = cleanInviteCode(invite) ?? (typeof window !== "undefined" ? cleanInviteCode(localStorage.getItem("videotron_invite")) : null);
+  const params = new URLSearchParams({ next: safeNext(next) });
+  if (code) params.set("invite", code);
+  return `/api/auth/discord/start?${params.toString()}`;
 }
 
 export async function signOut(): Promise<void> {

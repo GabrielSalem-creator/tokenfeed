@@ -7,6 +7,7 @@ import {
   reserveTokensForModel,
   tokenCostForModel,
 } from "@/lib/rules";
+import { formatUsd, usdFromTokens } from "@/lib/money";
 import { sha256 } from "@/lib/hash";
 import { cfEnv, db } from "@/lib/api/cf.server";
 
@@ -14,7 +15,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, x-request-id, idempotency-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Expose-Headers": "x-request-id, x-videotron-cost-tokens, x-videotron-remaining-tokens, retry-after",
+  "Access-Control-Expose-Headers": "x-request-id, x-videotron-cost-tokens, x-videotron-remaining-tokens, x-videotron-cost-usd, x-videotron-remaining-usd, retry-after",
 };
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...CORS, ...extra } });
@@ -64,8 +65,9 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         if (JSON.stringify(body.messages).length > 200_000) return fail(413, "messages too large");
 
         const keyHash = await sha256(key);
-        const k = await db<{ id: string; userId: string; revoked: boolean } | null>("findKey", { keyHash });
+        const k = await db<{ id: string; userId: string; revoked: boolean; discordId?: string | null } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
+        if (!k.discordId) return fail(403, "Connect Discord to use the API", "discord_required");
 
         const env = cfEnv();
         const ip = request.headers.get("cf-connecting-ip") ?? "";
@@ -86,18 +88,18 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const reservedCost = Math.min(estimatedCost, balance);
         const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(body.messages as any).length / 4))));
         if (reservedCost < 1) {
-          return fail(402, `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimatedCost.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+          return fail(402, `No balance available for this call. You have ${formatUsd(balance)}. A typical call uses about ${formatUsd(estimatedCost)}. Watch an ad or invite a friend to top up.`);
         }
         const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {
           userId: k.userId, keyId: k.id, model: modelId, cost: reservedCost, requestId: requestId || null,
         });
         if (!spend.ok) {
-          if (spend.error === "BLOCKED") return fail(403, "This account is blocked from spending tokens.");
+          if (spend.error === "BLOCKED") return fail(403, "This account is blocked from spending.");
           if (spend.error === "BAD_KEY") return fail(401, "Invalid or revoked API key");
           if (spend.error === "INSUFFICIENT") {
-            return fail(402, `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimatedCost.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`);
+            return fail(402, `No balance available for this call. You have ${formatUsd(balance)}. A typical call uses about ${formatUsd(estimatedCost)}. Watch an ad or invite a friend to top up.`);
           }
-          return fail(402, "Could not reserve tokens. Try again.");
+          return fail(402, "Could not reserve balance. Try again.");
         }
         if (spend.duplicate) return fail(409, "This Idempotency-Key was already used. Send a new key for a new request.", "duplicate_request", { "x-request-id": requestId });
 
@@ -131,7 +133,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const responseId = "chatcmpl-" + crypto.randomUUID();
         const created = Math.floor(Date.now() / 1000);
         const prompt = messagesToPrompt(body.messages as any);
-        const responseMeta = { cost_tokens: reservedCost, remaining_tokens: remaining, multiplier: model.multiplier, provider: model.provider, request_id: requestId || responseId };
+        const responseMeta = { cost_tokens: reservedCost, cost_usd: usdFromTokens(reservedCost), remaining_tokens: remaining, remaining_usd: usdFromTokens(remaining), multiplier: model.multiplier, provider: model.provider, request_id: requestId || responseId };
 
         const callOpenCode = async (gateway: string) => {
           const { opencodeChat, opencodeStream } = await import("@/lib/api/opencode.server");
@@ -173,13 +175,13 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
               },
               async cancel() { done = true; try { await reader.cancel(); } catch {} await refund(); }
             });
-            return new Response(stream, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining) } });
+            return new Response(stream, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining), "x-videotron-cost-usd": String(usdFromTokens(reservedCost)), "x-videotron-remaining-usd": String(usdFromTokens(remaining)) } });
           }
           const r = await opencodeChat(gateway, prompt, { timeoutMs: 120_000, retry: true });
           if (!r.ok) { await refund(); logEvent("provider_error", `opencode chat failed (${r.status}) for ${modelId}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
           const billed = await record(r.usage || {});
           const remainingAfter = await freshBalance();
-          return json({ id: responseId, object: "chat.completion", created, model: modelId, choices: [{ index: 0, message: { role: "assistant", content: r.text }, finish_reason: "stop" }], usage: r.usage, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: gateway, session_id: r.sessionId } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
+          return json({ id: responseId, object: "chat.completion", created, model: modelId, choices: [{ index: 0, message: { role: "assistant", content: r.text }, finish_reason: "stop" }], usage: r.usage, videotron: { ...responseMeta, cost_tokens: billed, cost_usd: usdFromTokens(billed), remaining_tokens: remainingAfter, remaining_usd: usdFromTokens(remainingAfter), upstream_model: gateway, session_id: r.sessionId } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter), "x-videotron-cost-usd": String(usdFromTokens(billed)), "x-videotron-remaining-usd": String(usdFromTokens(remainingAfter)) });
         };
 
         try {
@@ -197,13 +199,13 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
               const upstream = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.LOVABLE_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(upstreamBody) });
               if (upstream.ok && body.stream) {
                 // pass through but we can't meter exact tokens from SSE here; keep reserved charge.
-                return new Response(upstream.body, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining) } });
+                return new Response(upstream.body, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(reservedCost), "x-videotron-remaining-tokens": String(remaining), "x-videotron-cost-usd": String(usdFromTokens(reservedCost)), "x-videotron-remaining-usd": String(usdFromTokens(remaining)) } });
               }
               if (upstream.ok) {
                 const data = (await upstream.json()) as any;
                 const billed = await record(data?.usage || {});
                 const remainingAfter = await freshBalance();
-                return json({ ...data, model: modelId, videotron: { ...responseMeta, cost_tokens: billed, remaining_tokens: remainingAfter, upstream_model: model.gateway } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter) });
+                return json({ ...data, model: modelId, videotron: { ...responseMeta, cost_tokens: billed, cost_usd: usdFromTokens(billed), remaining_tokens: remainingAfter, remaining_usd: usdFromTokens(remainingAfter), upstream_model: model.gateway } }, 200, { "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter), "x-videotron-cost-usd": String(usdFromTokens(billed)), "x-videotron-remaining-usd": String(usdFromTokens(remainingAfter)) });
               }
               // fall through to OpenCode fallback on non-auth upstream error
               if (upstream.status === 401 || upstream.status === 403) {

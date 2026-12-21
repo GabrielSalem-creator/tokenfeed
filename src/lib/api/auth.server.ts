@@ -24,6 +24,8 @@ export type SessionUser = {
   block_reason: string | null;
   country: string | null;
   is_vpn: boolean;
+  discord_id?: string | null;
+  joined_guild?: boolean;
   created_at: string;
   last_seen_at: string;
 };
@@ -88,11 +90,25 @@ export function parseCookies(header: string | null | undefined): Record<string, 
   return out;
 }
 
-export function sessionCookie(token: string, maxAge = 60 * 60 * 24 * 30): string {
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+/** Cookies set on the apex callback must survive on www.videotron.dev. */
+export function sharedCookieDomain(origin: string | null | undefined): string | null {
+  try {
+    const host = new URL(String(origin ?? "")).hostname;
+    return host === "videotron.dev" || host === "www.videotron.dev" ? "videotron.dev" : null;
+  } catch {
+    return null;
+  }
 }
-export function clearSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+
+function domainAttr(domain: string | null | undefined): string {
+  return domain ? ` Domain=${domain};` : "";
+}
+
+export function sessionCookie(token: string, maxAge = 60 * 60 * 24 * 30, domain?: string | null): string {
+  return `${SESSION_COOKIE}=${token}; Path=/;${domainAttr(domain)} HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+export function clearSessionCookie(domain?: string | null): string {
+  return `${SESSION_COOKIE}=; Path=/;${domainAttr(domain)} HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 export const OAUTH_COOKIE = "tf_oauth";
 

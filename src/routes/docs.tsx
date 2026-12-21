@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { MODELS, REWARD_TOKENS_PER_AD, DAILY_AD_LIMIT } from "@/lib/rules";
+import { formatUsd } from "@/lib/money";
 
 export const Route = createFileRoute("/docs")({
   head: () => ({
@@ -9,7 +10,7 @@ export const Route = createFileRoute("/docs")({
       { title: "API Docs — Videotron" },
       { name: "description", content: "Call AI models with your Videotron API key. Models, pricing per call, and code examples." },
       { property: "og:title", content: "Videotron API Docs" },
-      { property: "og:description", content: "OpenAI-compatible chat API paid with tokens you earn watching ads." },
+      { property: "og:description", content: "OpenAI-compatible chat API paid with cash you earn watching ads." },
     ],
   }),
   component: Docs,
@@ -28,7 +29,7 @@ function Docs() {
       <main className="mx-auto max-w-4xl px-4 py-16">
         <p className="font-mono text-sm text-primary">/docs</p>
         <h1 className="mt-2 text-4xl font-black md:text-5xl">API reference</h1>
-        <p className="mt-4 text-lg text-muted-foreground">OpenAI-compatible chat endpoint. Every call spends tokens from your balance. Earn {REWARD_TOKENS_PER_AD.toLocaleString()} per ad, up to {DAILY_AD_LIMIT} ads per day.</p>
+        <p className="mt-4 text-lg text-muted-foreground">OpenAI-compatible chat endpoint. Every call spends your balance. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad, up to {DAILY_AD_LIMIT} ads per day. API keys require Discord sign-in.</p>
 
         <h2 className="mt-14 text-2xl font-bold">Models</h2>
         <div className="mt-5 overflow-hidden rounded-2xl border">
@@ -58,14 +59,14 @@ const r = await fetch("${origin}/api/public/v1/chat/completions", {
   body: JSON.stringify({ model: "videotron-pro", messages: [{ role: "user", content: "Write a haiku" }] }),
 });
 const data = await r.json();
-console.log(data.choices[0].message.content, data.videotron.remaining_tokens);`}</Code>
+console.log(data.choices[0].message.content, data.videotron.remaining_usd);`}</Code>
         </div>
 
         <h2 className="mt-14 text-2xl font-bold">Errors &amp; limits</h2>
         <ul className="mt-4 space-y-2 text-muted-foreground">
           <li><span className="font-mono text-foreground">400</span> — malformed JSON, unknown model or bad messages</li>
           <li><span className="font-mono text-foreground">401</span> — missing, invalid or revoked key</li>
-          <li><span className="font-mono text-foreground">402</span> — not enough tokens, go watch more ads</li>
+          <li><span className="font-mono text-foreground">402</span> — not enough balance, go watch more ads</li>
           <li><span className="font-mono text-foreground">409</span> — that <span className="font-mono text-foreground">Idempotency-Key</span> was already charged</li>
           <li><span className="font-mono text-foreground">429</span> — rate limited, retry after the <span className="font-mono text-foreground">Retry-After</span> header</li>
           <li><span className="font-mono text-foreground">502</span> — the model provider was busy; the call is refunded automatically</li>

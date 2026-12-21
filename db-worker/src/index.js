@@ -128,6 +128,10 @@ export class Ledger extends DurableObject {
       ["users", "invited_by", "invited_by TEXT"],
       ["users", "invite_claimed_at", "invite_claimed_at TEXT"],
       ["users", "profile", "profile TEXT"],
+      ["users", "discord_id", "discord_id TEXT"],
+      ["users", "discord_username", "discord_username TEXT"],
+      ["users", "joined_guild", "joined_guild INTEGER NOT NULL DEFAULT 0"],
+      ["users", "last_login_at", "last_login_at TEXT"],
       ["watch_sessions", "nonce", "nonce TEXT"],
       ["watch_sessions", "beats", "beats INTEGER NOT NULL DEFAULT 0"],
       ["watch_sessions", "watched_ms", "watched_ms INTEGER NOT NULL DEFAULT 0"],
@@ -153,6 +157,7 @@ export class Ledger extends DurableObject {
     this.run(`CREATE INDEX IF NOT EXISTS cl_ad ON credit_log(user_id, ad_id)`);
     this.run(`CREATE UNIQUE INDEX IF NOT EXISTS au_request ON api_usage(key_id, request_id) WHERE request_id IS NOT NULL`);
     this.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_invite_code ON users(invite_code) WHERE invite_code IS NOT NULL`);
+    this.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_discord_id ON users(discord_id) WHERE discord_id IS NOT NULL`);
     this.run(
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('sponsor_every_n','3',?)`,
       nowIso(),
@@ -229,6 +234,10 @@ export class Ledger extends DurableObject {
       test_account: !!u.test_account,
       invite_code: u.invite_code ?? null,
       profile: u.profile ?? null,
+      discord_id: u.discord_id ?? null,
+      discord_username: u.discord_username ?? null,
+      joined_guild: !!u.joined_guild,
+      last_login_at: u.last_login_at ?? null,
       created_at: u.created_at,
       last_seen_at: u.last_seen_at,
     };
@@ -426,25 +435,40 @@ export class Ledger extends DurableObject {
     return { blocked: !!u.blocked, reason: u.block_reason, vpn: false, first: !mine };
   }
 
-  /** Auth: create or resume a Google account. */
+  /** Auth: create or resume a Google or Discord account in one user table. */
   auth(p) {
     const email = String(p.email ?? "").toLowerCase().trim();
-    const sub = String(p.sub ?? "").trim();
-    if (!email || !sub) throw new Error("Missing Google identity");
-    let user = this.one(`SELECT * FROM users WHERE google_sub = ?`, sub);
+    const provider = String(p.provider ?? "google");
+    const identity = String(
+      provider === "discord" ? (p.discordId ?? p.sub) : p.sub,
+    ).trim();
+    if (!email || !identity) throw new Error(provider === "discord" ? "Missing Discord identity" : "Missing Google identity");
+
+    let user = provider === "discord"
+      ? this.one(`SELECT * FROM users WHERE discord_id = ?`, identity)
+      : this.one(`SELECT * FROM users WHERE google_sub = ?`, identity);
     let created = false;
     let inviteClaimed = null;
     if (!user) {
       user = this.one(`SELECT * FROM users WHERE email = ?`, email);
       if (user) {
-        if (!user.google_sub) this.run(`UPDATE users SET google_sub = ? WHERE id = ?`, sub, user.id);
+        if (provider === "discord" && !user.discord_id) this.run(`UPDATE users SET discord_id = ? WHERE id = ?`, identity, user.id);
+        if (provider === "google" && !user.google_sub) this.run(`UPDATE users SET google_sub = ? WHERE id = ?`, identity, user.id);
       } else {
         const id = rid("u");
         const signupBonus = Math.max(0, Math.min(1_000_000, Number(p.signupBonusTokens ?? 0)));
         this.run(
-          `INSERT INTO users (id, google_sub, email, display_name, avatar_url, credits, ads_watched, blocked, country, created_at, last_seen_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-          id, sub, email, p.name ?? email.split("@")[0], p.picture ?? null, signupBonus, 0, 0, p.country ?? null, nowIso(), nowIso(),
+          `INSERT INTO users (id, google_sub, discord_id, discord_username, joined_guild, email, display_name, avatar_url, credits, ads_watched, blocked, country, created_at, last_seen_at, last_login_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          id,
+          provider === "discord" ? null : identity,
+          provider === "discord" ? identity : null,
+          provider === "discord" ? String(p.discordUsername ?? p.name ?? email.split("@")[0]) : null,
+          provider === "discord" && p.joinedGuild ? 1 : 0,
+          email,
+          p.name ?? email.split("@")[0],
+          p.picture ?? null,
+          signupBonus, 0, 0, p.country ?? null, nowIso(), nowIso(), nowIso(),
         );
         user = this.userById(id);
         created = true;
@@ -455,13 +479,27 @@ export class Ledger extends DurableObject {
       }
     }
     if (!created) {
-      this.run(
-        `UPDATE users SET display_name = ?, avatar_url = ?, last_seen_at = ? WHERE id = ?`,
-        p.name ?? user.display_name ?? null,
-        p.picture ?? user.avatar_url ?? null,
-        nowIso(),
-        user.id,
-      );
+      if (provider === "discord") {
+        this.run(
+          `UPDATE users SET display_name = ?, avatar_url = ?, discord_username = ?, joined_guild = ?, last_seen_at = ?, last_login_at = ? WHERE id = ?`,
+          p.name ?? user.display_name ?? null,
+          p.picture ?? user.avatar_url ?? null,
+          String(p.discordUsername ?? p.name ?? user.discord_username ?? ""),
+          p.joinedGuild || user.joined_guild ? 1 : 0,
+          nowIso(),
+          nowIso(),
+          user.id,
+        );
+      } else {
+        this.run(
+          `UPDATE users SET display_name = ?, avatar_url = ?, last_seen_at = ?, last_login_at = ? WHERE id = ?`,
+          p.name ?? user.display_name ?? null,
+          p.picture ?? user.avatar_url ?? null,
+          nowIso(),
+          nowIso(),
+          user.id,
+        );
+      }
     }
     this.ensureInviteCode(user.id);
     const fp = this.recordFingerprint(user.id, p.fp ?? {});
@@ -791,6 +829,9 @@ export class Ledger extends DurableObject {
   }
 
   createKey(p) {
+    const u = this.one(`SELECT discord_id FROM users WHERE id = ?`, p.userId);
+    if (!u) return { ok: false, error: "Account not found." };
+    if (!u.discord_id) return { ok: false, error: "Connect Discord to create API keys." };
     const active = this.one(`SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked = 0`, p.userId);
     if (Number(active?.n ?? 0) >= 25) return { ok: false, error: "Max 25 active keys." };
     const id = rid("key");
@@ -807,9 +848,14 @@ export class Ledger extends DurableObject {
   }
 
   findKey(p) {
-    const k = this.one(`SELECT id, user_id, revoked FROM api_keys WHERE key_hash = ?`, p.keyHash);
+    const k = this.one(
+      `SELECT k.id, k.user_id, k.revoked, u.discord_id
+       FROM api_keys k LEFT JOIN users u ON u.id = k.user_id
+       WHERE k.key_hash = ?`,
+      p.keyHash,
+    );
     if (!k) return null;
-    return { id: k.id, userId: k.user_id, revoked: !!k.revoked };
+    return { id: k.id, userId: k.user_id, revoked: !!k.revoked, discordId: k.discord_id ?? null };
   }
 
   spend(p) {
@@ -1416,13 +1462,13 @@ export class Ledger extends DurableObject {
     if (!u) {
       const id = rid("u");
       this.run(
-        `INSERT INTO users (id, google_sub, email, display_name, avatar_url, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
-         VALUES (?,?,?,?,NULL,1000000,0,0,1,?,?)`,
-        id, "selftest", email, "Selftest", nowIso(), nowIso(),
+        `INSERT INTO users (id, google_sub, discord_id, email, display_name, avatar_url, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
+         VALUES (?,?,?,?,?,NULL,1000000,0,0,1,?,?)`,
+        id, "selftest", "selftest-discord", email, "Selftest", nowIso(), nowIso(),
       );
       u = this.userById(id);
     } else {
-      this.run(`UPDATE users SET credits = 1000000, blocked = 0, test_account = 1 WHERE id = ?`, u.id);
+      this.run(`UPDATE users SET credits = 1000000, blocked = 0, test_account = 1, discord_id = COALESCE(discord_id, 'selftest-discord') WHERE id = ?`, u.id);
     }
     this.run(`DELETE FROM api_keys WHERE user_id = ?`, u.id);
     this.run(`DELETE FROM api_usage WHERE user_id = ?`, u.id);

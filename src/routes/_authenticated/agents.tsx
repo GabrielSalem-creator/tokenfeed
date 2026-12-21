@@ -11,6 +11,7 @@ import {
   ackAgentInsight,
   type AgentInsightView,
 } from "@/lib/api/agents.functions";
+import { formatUsd } from "@/lib/money";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -219,9 +220,9 @@ function Agents() {
 
           <div className="grid grid-cols-2 gap-3">
             <Stat icon={CircleAlert} label="Open findings" value={open.length} hint={`${data.insights.length} total`} />
-            <Stat icon={Sparkles} label="Last run" value={ago(latestRun?.created_at)} hint={latestRun ? `${latestRun.duration_ms}ms · ${latestRun.tokens} tok` : "no runs yet"} />
+            <Stat icon={Sparkles} label="Last run" value={ago(latestRun?.created_at)} hint={latestRun ? `${latestRun.duration_ms}ms · ${latestRun.tokens} used` : "no runs yet"} />
             <Stat icon={TrendingUp} label="Claims 24h" value={snap?.last24h?.claims ?? 0} hint={`${Math.round((snap?.last24h?.completionRate ?? 0) * 100)}% completion`} />
-            <Stat icon={Cpu} label="API calls 24h" value={snap?.last24h?.apiCalls ?? 0} hint={`${snap?.totals?.creditsOutstanding ?? 0} tokens held`} />
+            <Stat icon={Cpu} label="API calls 24h" value={snap?.last24h?.apiCalls ?? 0} hint={`${formatUsd(snap?.totals?.creditsOutstanding ?? 0)} balance`} />
           </div>
         </section>
 
