@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAuth } from "@/lib/api/auth.server";
+import { requireAuth } from "@/lib/api/auth.middleware";
 import { cfEnv, db } from "@/lib/api/cf.server";
 import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel } from "@/lib/rules";
 

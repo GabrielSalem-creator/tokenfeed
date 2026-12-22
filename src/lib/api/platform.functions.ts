@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAuth, requestMeta } from "@/lib/api/auth.server";
+import { requireAuth } from "@/lib/api/auth.middleware";
 import { cfEnv, db } from "@/lib/api/cf.server";
 import { sha256 } from "@/lib/hash";
+const auth = () => import("./auth.server");
 const net = () => import("./network.server");
 import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped } from "@/lib/rules";
 
@@ -50,7 +51,7 @@ export const startWatch = createServerFn({ method: "POST" })
     const n = await (await net()).checkNetwork(context.userId, data.deviceId);
     if (n.blocked) return { ok: false as const, error: n.reason ?? "Account blocked" };
     if (n.vpn) return { ok: false as const, error: "VPN or proxy detected. Turn it off to earn tokens." };
-    const meta = await requestMeta();
+    const meta = await (await auth()).requestMeta();
     const minSeconds = Math.min(60, Math.max(10, Math.floor(data.minSeconds ?? MIN_WATCH_SECONDS)));
     const r = await db<{ ok: boolean; sessionId?: string; nonce?: string; requiredMs?: number; minBeats?: number; error?: string }>("startWatch", {
       userId: context.userId, adId: data.adId, minSeconds, deviceHash: n.deviceHash, ipHash: n.ipHash,
@@ -76,7 +77,7 @@ export const heartbeatWatch = createServerFn({ method: "POST" })
   .middleware([requireAuth])
   .inputValidator((d) => z.object({ sessionId: z.string().min(1).max(120), nonce: z.string().uuid(), seq: z.number().int().min(1).max(1_000_000), visible: z.boolean(), focused: z.boolean(), playing: z.boolean(), interactions: z.number().int().min(0).max(1000), signals: signalSchema.optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const meta = await requestMeta();
+    const meta = await (await auth()).requestMeta();
     const r = await db<{ ok: boolean; watchedMs?: number; leftMs?: number; beats?: number; minBeats?: number; completed?: boolean; error?: string }>("heartbeat", {
       userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, seq: data.seq, visible: data.visible, focused: data.focused, playing: data.playing, interactions: data.interactions,
       signals: { ...(data.signals ?? {}), ua: meta.ua ?? data.signals?.ua },

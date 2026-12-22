@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAuth, type SessionUser } from "@/lib/api/auth.server";
+import { requireAuth } from "@/lib/api/auth.middleware";
+import type { SessionUser } from "@/lib/api/auth.server";
 import { cfEnv, db } from "@/lib/api/cf.server";
 import { parseAdUrl } from "@/lib/rules";
 
