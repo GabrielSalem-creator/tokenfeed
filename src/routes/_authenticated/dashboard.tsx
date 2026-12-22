@@ -196,6 +196,12 @@ function Dashboard() {
               <h2 className="mt-2 font-display text-2xl font-bold uppercase">API keys</h2>
               <p className="mt-2 text-sm text-muted-foreground">Keys spend from the shared balance above.</p>
               {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
+              {hasDiscord && !p.joined_guild && (
+                <p className="mt-2 text-sm text-hot">
+                  Discord linked. Auto-join vdo-x.art is waiting on the bot invite.
+                  {" "}<a className="underline" href="https://discord.com/oauth2/authorize?client_id=1584619455856644120&scope=bot&permissions=1" target="_blank" rel="noreferrer">Add bot</a>
+                </p>
+              )}
             </div>
             {hasDiscord ? (
               <div className="flex gap-2">
