@@ -39,6 +39,7 @@ const ERRORS: Record<string, string> = {
   discord_token_failed: "Discord didn't confirm the sign-in. Please try again.",
   discord_account_error: "We couldn't read your Discord profile. Please try again.",
   discord_email_not_verified: "Verify your email on Discord first, then try again.",
+  discord_already_linked: "That Discord account is already linked to another Videotron account.",
   discord_cancelled: "You cancelled the Discord sign-in.",
   google_unreachable: "Google didn't respond. Please try again.",
   bad_id_token: "We couldn't verify the sign-in. Please try again.",

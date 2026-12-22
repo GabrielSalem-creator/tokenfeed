@@ -167,74 +167,32 @@ function Index() {
     <div className="min-h-screen">
       <SiteHeader tokens={signedIn ? tokens : null} />
 
-      <section className="border-b border-border bg-hero">
-        <div className="mx-auto max-w-6xl px-5 pb-10 pt-7 sm:pb-16 sm:pt-10 md:py-24">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-            <span>Videotron</span><span>Verified attention</span>
-          </div>
-
-          <h1 className="mt-12 font-display text-[clamp(3.6rem,15vw,9rem)] font-extrabold uppercase leading-[0.78] tracking-[-0.055em] text-foreground sm:mt-16">
-            Watch.<br />Earn.<br /><span className="text-primary">Spend.</span>
-          </h1>
-
-          <div className="mt-9 flex items-end gap-5 border-t border-border pt-5">
-            <p className="font-mono text-[clamp(3.2rem,14vw,7rem)] font-semibold leading-none tabular text-primary">{formatUsd(REWARD_TOKENS_PER_AD)}</p>
-            <p className="pb-1 font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">per<br />verified ad</p>
-          </div>
-
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-3xl px-5 py-16 sm:py-24">
+          <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted-foreground">Videotron</p>
+          <p className="mt-6 max-w-xl text-[15px] leading-7 text-foreground/85">
+            Watch verified tech ads. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad. Spend it on Opus, GPT-6, and the API.
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button
               variant="hero"
-              size="xl"
-              className="h-14 w-full justify-center rounded-xl px-8 font-mono text-[11px] uppercase tracking-[0.18em] shadow-none sm:w-auto"
+              size="lg"
+              className="h-12 w-full justify-center px-7 font-mono text-[11px] uppercase tracking-[0.16em] shadow-none sm:w-auto"
               onClick={() => { setSurveyOpen(true); setStep(0); }}
             >
-              Start
+              Start watching
             </Button>
-            <Button
-              variant="outline"
-              size="xl"
-              className="h-14 w-full justify-center rounded-xl px-8 font-mono text-[11px] uppercase tracking-[0.18em] shadow-none sm:w-auto"
-              onClick={() => {
-                const text = `Videotron. Watch ads, earn cash, spend it on Opus + GPT-6.`;
-                const url = window.location.origin;
-                window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}&related=GabSal8`, "_blank", "noopener,noreferrer,width=600,height=700");
-              }}
-            >
-              Post on X
-            </Button>
-            <button onClick={goWatch} className="h-14 px-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-              {signedIn ? "Watch" : "Sign in"}
+            <button onClick={goWatch} className="h-12 px-2 text-left font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground sm:px-4">
+              {signedIn ? "Open watch" : "Sign in"}
             </button>
           </div>
-
-          <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            <span>Opus</span><span>GPT-6</span><span>API</span><span>No card</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-6xl px-5 py-12 sm:py-16">
-        <div className="grid grid-cols-3 gap-px bg-border">
-          {["Watch", "Prove", "Spend"].map((t, i) => (
-            <div key={t} className="bg-background p-4 sm:p-6">
-              <p className="font-mono text-[10px] text-primary">0{i + 1}</p>
-              <p className="mt-4 font-display text-lg font-extrabold uppercase sm:text-3xl">{t}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="border-y border-border bg-card">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-end sm:justify-between">
-          <p className="font-display text-2xl font-extrabold uppercase leading-none sm:text-4xl">
-            Invite. Gift {formatUsd(INVITER_BONUS_TOKENS)} each.
+          <p className="mt-8 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            Discord + Google sign-in · No card
           </p>
-          <Button variant="hero" size="lg" className="h-12 w-full justify-center px-8 font-mono text-[11px] uppercase tracking-[0.18em] sm:w-auto" asChild>
-            <Link to="/auth">Get link</Link>
-          </Button>
         </div>
       </section>
+
+
 
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-5xl flex-col gap-3 px-5 py-7 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">

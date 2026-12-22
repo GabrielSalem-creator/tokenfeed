@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { cfEnv } from "@/lib/api/cf.server";
-import { signValue, OAUTH_COOKIE } from "@/lib/api/auth.server";
+import { sharedCookieDomain, signValue, OAUTH_COOKIE } from "@/lib/api/auth.server";
 
 function safeNext(next: string | null): string {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/watch";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/auth/google/start")({
           return Response.redirect(`${url.origin}/auth?${authQuery.toString()}`, 302);
         }
         const nonce = crypto.randomUUID();
-        const state = await signValue({ n: nonce, next, invite }, 600);
+        const state = await signValue({ n: nonce, next, invite, origin: url.origin }, 600);
         const redirectUri = `${url.origin}/api/auth/google/callback`;
         const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
@@ -31,11 +31,13 @@ export const Route = createFileRoute("/api/auth/google/start")({
         auth.searchParams.set("state", state);
         auth.searchParams.set("prompt", "select_account");
         auth.searchParams.set("include_granted_scopes", "true");
+        const domain = sharedCookieDomain(url.origin);
+        const domainAttr = domain ? ` Domain=${domain};` : "";
         const headers = new Headers({
           location: auth.toString(),
           "cache-control": "no-store",
         });
-        headers.append("set-cookie", `${OAUTH_COOKIE}=${nonce}; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+        headers.append("set-cookie", `${OAUTH_COOKIE}=${nonce}; Path=/api/auth;${domainAttr} HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
         return new Response(null, { status: 302, headers });
       },
     },

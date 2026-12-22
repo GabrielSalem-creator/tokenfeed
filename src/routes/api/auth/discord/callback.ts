@@ -93,7 +93,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         }
         if (!code || !state) return fail(origin, "missing_code", "/watch");
 
-        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; origin?: string | null }>(state);
+        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; origin?: string | null; linkUserId?: string | null }>(state);
         const nonce = parseCookies(request.headers.get("cookie"))[OAUTH_COOKIE];
         const rawInvite = String(decoded?.invite ?? "").trim().toUpperCase();
         const invite = /^[A-Z0-9-]{4,32}$/.test(rawInvite) ? rawInvite : null;
@@ -146,7 +146,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         const displayName = String(d.global_name || d.username || d.email.split("@")[0]);
 
         try {
-          const result = await db<{ user: { id: string; blocked: boolean } | null; created?: boolean }>("auth", {
+          const result = await db<{ user: { id: string; blocked: boolean } | null; created?: boolean; ok?: boolean; error?: string }>("auth", {
             provider: "discord",
             sub: d.id,
             discordId: d.id,
@@ -156,6 +156,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
             picture: avatarUrl(d.id, d.avatar),
             country: meta.country,
             joinedGuild,
+            linkUserId: decoded.linkUserId ?? null,
             signupBonusTokens: SIGNUP_BONUS_TOKENS,
             inviteCode: invite,
             inviteRewardTokens: INVITED_BONUS_TOKENS,
@@ -172,6 +173,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
               ua: meta.ua,
             },
           });
+          if (result?.error === "DISCORD_ALREADY_LINKED") return fail(landingOrigin, "discord_already_linked", next, invite);
           if (!result?.user?.id) return fail(landingOrigin, "account_error", next, invite);
 
           const session = await signValue({ uid: result.user.id }, 60 * 60 * 24 * 30);

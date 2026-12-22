@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { cfEnv } from "@/lib/api/cf.server";
-import { sharedCookieDomain, signValue, OAUTH_COOKIE } from "@/lib/api/auth.server";
+import { sharedCookieDomain, signValue, OAUTH_COOKIE, parseCookies, verifyValue } from "@/lib/api/auth.server";
 
 function safeNext(next: string | null): string {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
@@ -18,12 +18,17 @@ export const Route = createFileRoute("/api/auth/discord/start")({
         const authQuery = new URLSearchParams({ error: "discord_not_configured", next });
         if (invite) authQuery.set("invite", invite);
 
+        // If logged in, link Discord to the current account instead of creating a separate one.
+        const cookies = parseCookies(request.headers.get("cookie"));
+        const session = await verifyValue<{ uid: string }>(cookies["tf_session"]).catch(() => null);
+        const linkUserId = session?.uid ? String(session.uid) : null;
+
         if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.DISCORD_BOT_TOKEN) {
           return Response.redirect(`${url.origin}/auth?${authQuery.toString()}`, 302);
         }
 
         const nonce = crypto.randomUUID();
-        const state = await signValue({ n: nonce, next, invite, origin: url.origin }, 600);
+        const state = await signValue({ n: nonce, next, invite, origin: url.origin, linkUserId }, 600);
         const redirectUri = env.DISCORD_REDIRECT_URI || `${url.origin}/api/auth/discord/callback`;
         const auth = new URL("https://discord.com/oauth2/authorize");
         auth.searchParams.set("response_type", "code");

@@ -447,12 +447,32 @@ export class Ledger extends DurableObject {
     let user = provider === "discord"
       ? this.one(`SELECT * FROM users WHERE discord_id = ?`, identity)
       : this.one(`SELECT * FROM users WHERE google_sub = ?`, identity);
+    const linkUserId = String(p.linkUserId ?? "").trim();
     let created = false;
     let inviteClaimed = null;
+
+    // Link Discord to the currently signed-in account (Google-first accounts).
+    if (!user && provider === "discord" && linkUserId) {
+      const current = this.userById(linkUserId);
+      if (current) {
+        const conflict = this.one(`SELECT id FROM users WHERE discord_id = ? AND id <> ?`, identity, current.id);
+        if (conflict) return { ok: false, error: "DISCORD_ALREADY_LINKED" };
+        this.run(`UPDATE users SET discord_id = ?, discord_username = ?, joined_guild = ?, last_seen_at = ?, last_login_at = ? WHERE id = ?`,
+          identity,
+          String(p.discordUsername ?? p.name ?? current.display_name ?? email.split("@")[0]),
+          p.joinedGuild || current.joined_guild ? 1 : 0,
+          nowIso(), nowIso(), current.id);
+        user = this.userById(current.id);
+      }
+    }
+
     if (!user) {
       user = this.one(`SELECT * FROM users WHERE email = ?`, email);
       if (user) {
-        if (provider === "discord" && !user.discord_id) this.run(`UPDATE users SET discord_id = ? WHERE id = ?`, identity, user.id);
+        if (provider === "discord") {
+          if (user.discord_id && user.discord_id !== identity) return { ok: false, error: "DISCORD_ALREADY_LINKED" };
+          if (!user.discord_id) this.run(`UPDATE users SET discord_id = ? WHERE id = ?`, identity, user.id);
+        }
         if (provider === "google" && !user.google_sub) this.run(`UPDATE users SET google_sub = ? WHERE id = ?`, identity, user.id);
       } else {
         const id = rid("u");
@@ -480,8 +500,10 @@ export class Ledger extends DurableObject {
     }
     if (!created) {
       if (provider === "discord") {
+        if (user.discord_id && user.discord_id !== identity) return { ok: false, error: "DISCORD_ALREADY_LINKED" };
         this.run(
-          `UPDATE users SET display_name = ?, avatar_url = ?, discord_username = ?, joined_guild = ?, last_seen_at = ?, last_login_at = ? WHERE id = ?`,
+          `UPDATE users SET discord_id = ?, display_name = ?, avatar_url = ?, discord_username = ?, joined_guild = ?, last_seen_at = ?, last_login_at = ? WHERE id = ?`,
+          identity,
           p.name ?? user.display_name ?? null,
           p.picture ?? user.avatar_url ?? null,
           String(p.discordUsername ?? p.name ?? user.discord_username ?? ""),
@@ -509,6 +531,7 @@ export class Ledger extends DurableObject {
     }
     const fresh = this.userById(user.id);
     return {
+      ok: true,
       user: this.publicUser(fresh),
       created,
       isAdmin: this.isAdmin(fresh.email),
