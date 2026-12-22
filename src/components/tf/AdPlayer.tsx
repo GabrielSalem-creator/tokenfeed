@@ -62,11 +62,11 @@ export function AdPlayer({
 
   if (platform === "video" && videoUrl) {
     return (
-      <div className="relative h-full w-full bg-background">
+      <div className="relative h-full w-full bg-[#0c1218]">
         <video
           ref={videoRef}
           key={videoUrl}
-          className="h-full w-full bg-background object-contain"
+          className="h-full w-full bg-[#0c1218] object-contain"
           src={videoUrl}
           autoPlay
           muted={!unmuted}
@@ -84,7 +84,7 @@ export function AdPlayer({
           <button
             type="button"
             onClick={handleVideoClick}
-            className="absolute bottom-4 left-4 z-10 border border-primary/40 bg-background/90 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-primary backdrop-blur-sm"
+            className="absolute bottom-4 left-4 z-10 border border-signal/40 bg-[#121a21]/90 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-signal backdrop-blur-sm"
           >
             Tap for sound
           </button>

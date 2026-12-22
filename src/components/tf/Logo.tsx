@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 
-/** Broadcast-viewfinder mark: a V inside a signal frame with a live dot. */
+/** Machined optical viewfinder: a V inside a calibrated frame with one live signal dot. */
 export function VideoMark({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden="true" fill="none">
-      <rect x="1.5" y="1.5" width="29" height="29" rx="2" stroke="currentColor" strokeWidth="2" />
-      <path d="M8 10.5 15.5 23 23 10.5" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="miter" />
-      <rect x="22" y="6" width="4" height="4" fill="currentColor" />
+      <rect x="1" y="1" width="30" height="30" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M9 10.5 16 22.5 23 10.5" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="miter" />
+      <rect x="22.5" y="6" width="3.5" height="3.5" fill="currentColor" />
     </svg>
   );
 }
@@ -14,8 +14,8 @@ export function VideoMark({ className = "h-8 w-8" }: { className?: string }) {
 export function Logo() {
   return (
     <Link to="/" className="group flex items-center gap-2.5 text-foreground" aria-label="Videotron home">
-      <VideoMark className="h-7 w-7 text-primary" />
-      <span className="font-display text-base font-extrabold uppercase leading-none tracking-[0.04em] sm:text-lg">
+      <VideoMark className="h-7 w-7 text-primary transition-transform duration-200 group-hover:scale-[1.04]" />
+      <span className="font-display text-[17px] font-bold uppercase leading-none tracking-[-0.02em]">
         Videotron
       </span>
     </Link>

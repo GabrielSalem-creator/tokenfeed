@@ -43,7 +43,7 @@ const ago = (iso?: string | null) => {
 
 function Stat({ icon: I, label, value }: { icon: typeof Users; label: string; value: string | number }) {
   return (
-    <div className="rounded-2xl glass p-5 shadow-card">
+    <div className="panel p-5 shadow-card">
       <div className="flex items-center gap-2 text-xs text-muted-foreground"><I className="h-4 w-4 text-primary" />{label}</div>
       <div className="mt-2 font-display text-2xl font-bold md:text-3xl">{typeof value === "number" ? value.toLocaleString() : value}</div>
     </div>
@@ -62,16 +62,16 @@ function Admin() {
       <SiteHeader />
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h1 className="text-3xl font-black md:text-4xl">Admin</h1>
+          <h1 className="font-display text-[32px] font-semibold md:text-[42px]">Admin</h1>
           <div className="flex gap-2">
             <Button variant="hero" size="sm" asChild><Link to="/agents"><Bot /> AI agents</Link></Button>
             <Button variant="glass" size="sm" onClick={refresh}><RefreshCw /> Refresh</Button>
           </div>
         </div>
         <Tabs defaultValue="overview">
-          <TabsList className="h-auto flex-wrap rounded-full bg-secondary p-1">
+          <TabsList className="h-auto flex-wrap rounded-[4px] border border-border bg-card p-1">
             {["overview", "users", "activity", "ads", "sponsored", "settings"].map((t) => (
-              <TabsTrigger key={t} value={t} className="rounded-full capitalize data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">{t}</TabsTrigger>
+              <TabsTrigger key={t} value={t} className="rounded-[3px] font-mono text-[10px] uppercase tracking-[0.16em] data-[state=active]:bg-foreground data-[state=active]:text-card data-[state=active]:shadow-none">{t}</TabsTrigger>
             ))}
           </TabsList>
 
@@ -86,9 +86,9 @@ function Admin() {
               <Stat icon={ShieldAlert} label="VPN hits" value={data.stats.vpnHits} />
               <Stat icon={RefreshCw} label="Last X sync" value={data.settings.lastXSync ? ago(new Date(data.settings.lastXSync).toISOString()) : "never"} />
             </div>
-            <div className="rounded-3xl glass p-6 shadow-card">
+            <div className="panel p-6 shadow-card">
               <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Last 14 days</h2>
-                <div className="flex gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-primary" />Signups</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-hot" />Ads watched</span></div>
+                <div className="flex gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-primary" />Signups</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-hot" />Ads watched</span></div>
               </div>
               <div className="mt-6 flex h-40 items-end gap-1.5">
                 {data.days.map((d) => (
@@ -126,8 +126,8 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
 
   return (
     <div className="space-y-4">
-      <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-full pl-9" /></div>
-      <div className="overflow-x-auto rounded-3xl glass shadow-card">
+      <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-[4px] pl-9" /></div>
+      <div className="overflow-x-auto panel shadow-card">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Balance", "Watched", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y">
@@ -144,7 +144,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
                   <td className="px-4 py-3 font-mono">{x.activeKeys}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(x.created_at).toLocaleDateString()}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{ago(x.last_seen_at)}</td>
-                  <td className="px-4 py-3">{x.blocked ? <span className="rounded-full bg-hot/20 px-2 py-0.5 text-xs text-hot">Blocked</span> : <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Active</span>}</td>
+                  <td className="px-4 py-3">{x.blocked ? <span className="rounded-[4px] bg-hot/20 px-2 py-0.5 text-xs text-hot">Blocked</span> : <span className="rounded-[4px] bg-primary/15 px-2 py-0.5 text-xs text-primary">Active</span>}</td>
                 </tr>
               );
             })}
@@ -157,13 +157,13 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
           {u && <>
             <SheetHeader><SheetTitle>{u.display_name}</SheetTitle><p className="text-sm text-muted-foreground">{u.email}</p></SheetHeader>
             <div className="mt-6 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{formatUsd(Number((u as any).credits ?? (u as any).tokens ?? 0))}</div><div className="text-xs text-muted-foreground">balance</div></div>
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.ads_watched}</div><div className="text-xs text-muted-foreground">watched</div></div>
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).invitedCount ?? 0)}</div><div className="text-xs text-muted-foreground">invited</div></div>
-              <div className="rounded-xl bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
+              <div className="rounded-[4px] bg-secondary p-3"><div className="font-mono text-lg">{formatUsd(Number((u as any).credits ?? (u as any).tokens ?? 0))}</div><div className="text-xs text-muted-foreground">balance</div></div>
+              <div className="rounded-[4px] bg-secondary p-3"><div className="font-mono text-lg">{u.ads_watched}</div><div className="text-xs text-muted-foreground">watched</div></div>
+              <div className="rounded-[4px] bg-secondary p-3"><div className="font-mono text-lg">{Number((u as any).invitedCount ?? 0)}</div><div className="text-xs text-muted-foreground">invited</div></div>
+              <div className="rounded-[4px] bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
             </div>
             <p className="mt-2 text-center text-xs text-muted-foreground">Invite earnings: <span className="font-mono text-primary">{formatUsd(Number((u as any).invitedEarned ?? 0))}</span></p>
-            {u.block_reason && <p className="mt-4 rounded-xl bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
+            {u.block_reason && <p className="mt-4 rounded-[4px] bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
             <div className="mt-6 flex flex-wrap gap-2">
               <Input value={delta} onChange={(e) => setDelta(e.target.value)} className="w-28" inputMode="decimal" aria-label="Dollar adjustment" />
               <Button variant="glass" size="sm" onClick={async () => { await creditFn({ data: { id: u.id, delta: tokensFromUsd(Number(delta) || 0) } }); toast.success("Balance updated"); refresh(); }}>Add / remove $</Button>
@@ -179,7 +179,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
             <div className="mt-3 space-y-2">
               {u.devices.length === 0 && <p className="text-sm text-muted-foreground">None recorded yet.</p>}
               {u.devices.map((d: any, i: number) => (
-                <div key={i} className="rounded-xl border p-3 text-xs">
+                <div key={i} className="rounded-[4px] border p-3 text-xs">
                   <div className="flex items-center justify-between"><span className="flex items-center gap-1 font-medium"><MapPin className="h-3 w-3 text-primary" />{[d.city, d.region, d.country].filter(Boolean).join(", ") || "Unknown"}</span>{d.is_vpn && <span className="text-hot">VPN</span>}</div>
                   <div className="mt-1 font-mono text-muted-foreground">{d.ip} · {d.isp ?? "—"}</div>
                   <div className="mt-1 truncate text-muted-foreground">{d.user_agent}</div>
@@ -190,7 +190,7 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
             <h3 className="mt-8 font-bold">Recent activity</h3>
             <div className="mt-3 space-y-2">
               {data.activity.filter((a) => a.email === u.email).slice(0, 30).map((a) => (
-                <div key={a.id} className="flex justify-between gap-3 text-xs"><span className="text-muted-foreground">{a.detail}</span><span className={`font-mono ${a.amount > 0 ? "text-primary" : "text-hot"}`}>{a.amount > 0 ? "+" : ""}{a.amount}</span></div>
+                <div key={a.id} className="flex justify-between gap-3 text-xs"><span className="text-muted-foreground">{a.detail}</span><span className={`font-mono tabular ${a.amount > 0 ? "text-primary" : "text-hot"}`}>{a.amount > 0 ? "+" : ""}{formatUsd(a.amount)}</span></div>
               ))}
             </div>
           </>}
@@ -202,15 +202,15 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
 
 function ActivityTab({ data }: { data: AdminData }) {
   return (
-    <div className="divide-y rounded-3xl glass shadow-card">
+    <div className="divide-y panel shadow-card">
       {data.activity.length === 0 && <p className="p-6 text-muted-foreground">No activity yet.</p>}
       {data.activity.map((a) => (
         <div key={a.id} className="flex items-start justify-between gap-4 p-4 text-sm">
           <div className="min-w-0">
-            <div className="flex items-center gap-2"><span className={`rounded-full px-2 py-0.5 font-mono text-[10px] uppercase ${a.kind === "watch" ? "bg-primary/15 text-primary" : "bg-hot/15 text-hot"}`}>{a.kind}</span><span className="truncate font-medium">{a.email}</span></div>
+            <div className="flex items-center gap-2"><span className={`rounded-[4px] px-2 py-0.5 font-mono text-[10px] uppercase ${a.kind === "watch" ? "bg-primary/15 text-primary" : "bg-hot/15 text-hot"}`}>{a.kind}</span><span className="truncate font-medium">{a.email}</span></div>
             <p className="mt-1 break-words text-muted-foreground">{a.detail}</p>
           </div>
-          <div className="shrink-0 text-right"><div className="font-mono">{a.amount > 0 ? "+" : ""}{a.amount}</div><div className="text-xs text-muted-foreground">{ago(a.at)}</div></div>
+          <div className="shrink-0 text-right"><div className="font-mono tabular">{a.amount > 0 ? "+" : ""}{formatUsd(a.amount)}</div><div className="text-xs text-muted-foreground">{ago(a.at)}</div></div>
         </div>
       ))}
     </div>
@@ -229,7 +229,7 @@ function AdsTab({ data, refresh, sponsored }: { data: AdminData; refresh: () => 
   return (
     <div className="space-y-6">
       <div className={`grid gap-6 ${sponsored ? "" : "md:grid-cols-2"}`}>
-        <section className="rounded-3xl glass p-6 shadow-card">
+        <section className="panel p-6 shadow-card">
           <h2 className="text-xl font-bold">{sponsored ? "Add a sponsored video" : "Add a video"}</h2>
           <p className="text-sm text-muted-foreground">{sponsored ? "Paste a direct video link (.mp4/.webm) or a TikTok/X link from the brand." : "Paste a TikTok video link, an X post link, or a direct video link."}</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -243,17 +243,17 @@ function AdsTab({ data, refresh, sponsored }: { data: AdminData; refresh: () => 
               </label>
             )}
           </div>
-          {url && /^https:\/\/.+\.(mp4|webm|mov|m4v)/i.test(url) && <video src={url} className="mt-4 aspect-video w-full rounded-2xl bg-background object-contain" controls muted />}
+          {url && /^https:\/\/.+\.(mp4|webm|mov|m4v)/i.test(url) && <video src={url} className="mt-4 aspect-video w-full rounded-[4px] bg-background object-contain" controls muted />}
           <Button variant="hero" className="mt-4" onClick={async () => {
             const r = await addFn({ data: { url, company, description: desc, sponsored, clickUrl: click, maxViews } });
             if (!r.ok) { toast.error(r.error); return; } toast.success("Added"); setUrl(""); setDesc(""); setClick(""); refresh();
           }}><Plus /> Add</Button>
         </section>
         {!sponsored && (
-          <section className="rounded-3xl glass p-6 shadow-card">
+          <section className="panel p-6 shadow-card">
             <h2 className="text-xl font-bold">Auto-collect from X</h2>
             <p className="text-sm text-muted-foreground">The feed also refreshes on its own when a viewer runs low on new videos.</p>
-            <textarea value={tags} onChange={(e) => setTags(e.target.value)} rows={4} className="mt-4 w-full rounded-2xl border bg-input/40 p-3 font-mono text-xs outline-none" />
+            <textarea value={tags} onChange={(e) => setTags(e.target.value)} rows={4} className="mt-4 w-full rounded-[4px] border bg-input/40 p-3 font-mono text-xs outline-none" />
             <Button variant="hero" disabled={!data.hasTwitter || syncing} onClick={async () => {
               setSyncing(true);
               const list = tags.split(/[,\s]+/).map((t) => t.replace(/^#/, "")).filter(Boolean).slice(0, 30);
@@ -263,14 +263,14 @@ function AdsTab({ data, refresh, sponsored }: { data: AdminData; refresh: () => 
           </section>
         )}
       </div>
-      <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search videos…" className="rounded-full pl-9" /></div>
-      <section className="divide-y rounded-3xl glass shadow-card">
+      <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search videos…" className="rounded-[4px] pl-9" /></div>
+      <section className="divide-y panel shadow-card">
         {list.length === 0 && <p className="p-6 text-muted-foreground">Nothing here yet.</p>}
         {list.map((a: any) => (
           <div key={a.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-[10px] uppercase">{a.platform}</span>
+                <span className="rounded-[4px] bg-secondary px-2 py-0.5 font-mono text-[10px] uppercase">{a.platform}</span>
                 <span className="font-medium">{a.company}</span>
                 <span className="font-mono text-xs text-muted-foreground">{a.impressions} views · {a.source}</span>
               </div>
@@ -292,14 +292,14 @@ function SettingsTab({ data, refresh }: { data: AdminData; refresh: () => void }
   const saveFn = useServerFn(saveSettings);
   const [n, setN] = useState(data.settings.sponsorEveryN);
   return (
-    <section className="max-w-xl rounded-3xl glass p-6 shadow-card">
+    <section className="max-w-xl panel p-6 shadow-card">
       <h2 className="text-xl font-bold">Sponsored ad frequency</h2>
       <p className="mt-1 text-sm text-muted-foreground">Show one sponsored video after every N regular videos.</p>
       <div className="mt-5 flex flex-wrap gap-2">
         {SPONSOR_EVERY_OPTIONS.map((o) => (
-          <button key={o} onClick={() => setN(o)} className={`rounded-full px-4 py-2 font-mono text-sm transition ${n === o ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>every {o}</button>
+          <button key={o} onClick={() => setN(o)} className={`rounded-[4px] px-4 py-2 font-mono text-sm transition ${n === o ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>every {o}</button>
         ))}
-        <Input type="number" min={1} max={50} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} className="w-20 rounded-full" />
+        <Input type="number" min={1} max={50} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} className="w-20 rounded-[4px]" />
       </div>
       <Button variant="hero" className="mt-6" onClick={async () => { await saveFn({ data: { sponsorEveryN: n } }); toast.success("Saved"); refresh(); }}>Save</Button>
     </section>

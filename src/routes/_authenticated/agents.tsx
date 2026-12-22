@@ -77,13 +77,13 @@ const ago = (ms?: number | string | null) => {
 
 const sevStyle: Record<string, string> = {
   critical: "border-hot/40 bg-hot/10 text-hot",
-  watch: "border-amber-400/40 bg-amber-400/10 text-amber-300",
+  watch: "border-primary/30 bg-primary/10 text-primary",
   info: "border-primary/30 bg-primary/10 text-primary",
 };
 
 function Stat({ icon: I, label, value, hint }: { icon: typeof Bot; label: string; value: string | number; hint?: string }) {
   return (
-    <div className="rounded-2xl glass p-4 shadow-card">
+    <div className="panel p-4 shadow-card">
       <div className="flex items-center gap-2 text-xs text-muted-foreground"><I className="h-3.5 w-3.5 text-primary" />{label}</div>
       <div className="mt-1.5 font-mono text-xl font-semibold">{typeof value === "number" ? value.toLocaleString() : value}</div>
       {hint && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{hint}</div>}
@@ -112,7 +112,7 @@ function Agents() {
     health === "critical"
       ? "border-hot/40 bg-hot/10 text-hot"
       : health === "watch"
-        ? "border-amber-400/40 bg-amber-400/10 text-amber-300"
+        ? "border-primary/30 bg-primary/10 text-primary"
         : "border-primary/40 bg-primary/10 text-primary";
 
   async function saveConfig() {
@@ -144,13 +144,13 @@ function Agents() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground"><Bot className="h-4 w-4 text-primary" /> Autonomous ops</div>
-            <h1 className="mt-1 text-3xl font-black md:text-4xl">AI Agents</h1>
+            <h1 className="mt-1 font-display text-[32px] font-semibold md:text-[42px]">AI Agents</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Agents read the live ledger on a schedule, explain what is happening, and propose safe changes. Nothing is applied without a human click.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${healthStyle}`}>
+            <span className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-1 text-xs font-medium ${healthStyle}`}>
               {health === "critical" ? <ShieldAlert className="h-3.5 w-3.5" /> : health === "watch" ? <Gauge className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
               {health}
             </span>
@@ -163,10 +163,10 @@ function Agents() {
 
         {/* Control panel */}
         <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-          <div className="rounded-3xl glass p-5 shadow-card">
+          <div className="panel p-5 shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className={`grid h-10 w-10 place-items-center rounded-full ${cfg.enabled ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground"}`}><Bot className="h-5 w-5" /></span>
+                <span className={`grid h-10 w-10 place-items-center rounded-[4px] ${cfg.enabled ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground"}`}><Bot className="h-5 w-5" /></span>
                 <div>
                   <div className="font-semibold">Scheduled analyst</div>
                   <div className="text-xs text-muted-foreground">
@@ -194,7 +194,7 @@ function Agents() {
               <label className="text-xs text-muted-foreground">
                 Check every
                 <Select value={cadence} onValueChange={setCadence}>
-                  <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="mt-1 rounded-[4px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {["5", "10", "15", "30", "60", "120"].map((v) => (<SelectItem key={v} value={v}>{v} minutes</SelectItem>))}
                   </SelectContent>
@@ -203,7 +203,7 @@ function Agents() {
               <label className="text-xs text-muted-foreground">
                 Model
                 <Select value={model} onValueChange={setModel}>
-                  <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="mt-1 rounded-[4px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {data.models.map((m) => (<SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>))}
                   </SelectContent>
@@ -228,7 +228,7 @@ function Agents() {
 
         {/* Latest narration */}
         {latestRun?.output && (
-          <section className="rounded-3xl glass p-5 shadow-card">
+          <section className="panel p-5 shadow-card">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-bold"><Sparkles className="h-4 w-4 text-primary" /> Latest analysis</h2>
               <span className="font-mono text-[11px] text-muted-foreground">{latestRun.model} · {ago(latestRun.created_at)}</span>
@@ -236,7 +236,7 @@ function Agents() {
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
               {String(latestRun.output).split("\n\n")[0]?.slice(0, 1200)}
             </p>
-            {latestRun.error && <p className="mt-2 rounded-xl bg-amber-400/10 p-2 text-xs text-amber-300">{latestRun.error}</p>}
+            {latestRun.error && <p className="mt-2 rounded-[4px] bg-primary/10 p-2 text-xs text-primary">{latestRun.error}</p>}
           </section>
         )}
 
@@ -245,7 +245,7 @@ function Agents() {
           <section className="space-y-3">
             <h2 className="flex items-center gap-2 text-lg font-bold"><CircleAlert className="h-4 w-4 text-primary" /> Findings & decisions</h2>
             {open.length === 0 && (
-              <div className="rounded-3xl glass p-6 text-sm text-muted-foreground shadow-card">
+              <div className="panel p-6 text-sm text-muted-foreground shadow-card">
                 No open findings. Run the agent or wait for the next scheduled check.
               </div>
             )}
@@ -271,7 +271,7 @@ function Agents() {
               />
             ))}
             {data.insights.filter((i) => i.status !== "open").length > 0 && (
-              <details className="rounded-2xl border bg-card/40 p-4 text-sm">
+              <details className="rounded-[4px] border bg-card/40 p-4 text-sm">
                 <summary className="cursor-pointer text-muted-foreground">Resolved findings ({data.insights.filter((i) => i.status !== "open").length})</summary>
                 <div className="mt-3 space-y-2">
                   {data.insights.filter((i) => i.status !== "open").slice(0, 12).map((i) => (
@@ -287,7 +287,7 @@ function Agents() {
 
           {/* Snapshot + runs */}
           <aside className="space-y-6">
-            <section className="rounded-3xl glass p-5 shadow-card">
+            <section className="panel p-5 shadow-card">
               <h2 className="flex items-center gap-2 font-bold"><Gauge className="h-4 w-4 text-primary" /> Live snapshot</h2>
               {snap ? (
                 <>
@@ -335,7 +335,7 @@ function Agents() {
               )}
             </section>
 
-            <section className="rounded-3xl glass p-5 shadow-card">
+            <section className="panel p-5 shadow-card">
               <h2 className="flex items-center gap-2 font-bold"><Clock className="h-4 w-4 text-primary" /> Recent runs</h2>
               <div className="mt-3 space-y-2">
                 {data.runs.slice(0, 8).map((r) => (
@@ -354,7 +354,7 @@ function Agents() {
         </div>
 
         {/* Events */}
-        <section className="rounded-3xl glass p-5 shadow-card">
+        <section className="panel p-5 shadow-card">
           <h2 className="flex items-center gap-2 font-bold"><Gauge className="h-4 w-4 text-primary" /> System events</h2>
           <div className="mt-3 space-y-1.5 font-mono text-[11px]">
             {data.events.slice(0, 20).map((e, i) => (
@@ -387,14 +387,14 @@ function InsightCard({
   return (
     <article className={`rounded-3xl border p-5 shadow-card ${sevStyle[insight.severity] ?? sevStyle["info"]}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
+        <span className="inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
           <Icon className="h-3 w-3" /> {insight.severity} · {insight.category}
         </span>
         <span className="font-mono text-[10px] opacity-70">{ago(insight.created_at)}</span>
       </div>
       <h3 className="mt-2 text-base font-bold text-foreground">{insight.title}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{insight.detail}</p>
-      <p className="mt-2 rounded-xl bg-background/40 p-3 text-sm"><span className="font-semibold text-foreground">Next: </span>{insight.recommendation}</p>
+      <p className="mt-2 rounded-[4px] bg-background/40 p-3 text-sm"><span className="font-semibold text-foreground">Next: </span>{insight.recommendation}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {insight.action ? (
           <Button size="sm" variant="hero" disabled={busy} onClick={onApply}>

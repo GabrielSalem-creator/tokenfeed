@@ -19,13 +19,13 @@ export function RewardBurst({ amount, total, onDone }: { amount: number; total: 
   }, [amount, total, onDone]);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-background/95 px-5">
-      <div className="w-full max-w-md border border-primary bg-card p-8 text-center shadow-card">
-        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Reward / paid</p>
-        <p className="mt-6 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">+{formatUsd(amount)}</p>
-        <p className="mt-2 font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Cash earned</p>
-        <div className="mt-8 border-t border-border pt-5 font-mono text-sm tabular text-muted-foreground">
-          Balance <span className="ml-2 text-primary">{formatUsd(shown)}</span>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-background/92 px-5 backdrop-blur-sm">
+      <div className="aperture w-full max-w-md p-8 text-center">
+        <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-signal">Reward / paid</p>
+        <p className="readout mt-6 text-[clamp(3.5rem,12vw,5rem)] font-medium leading-none text-[#eef6ff]">+{formatUsd(amount)}</p>
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.26em] text-signal/70">Cash earned</p>
+        <div className="mt-8 border-t border-signal/20 pt-5 font-mono text-[12px] tabular text-[#8ea5b8]">
+          Balance <span className="ml-2 text-signal">{formatUsd(shown)}</span>
         </div>
       </div>
     </div>

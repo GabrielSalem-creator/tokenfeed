@@ -60,7 +60,6 @@ function AuthPage() {
       const me = await fetchMe();
       if (!alive) return;
       if (me.user) {
-        // Sync any onboarding survey filled on the landing page into the profile.
         try {
           const raw = localStorage.getItem(SURVEY_KEY);
           if (raw && !syncing) {
@@ -80,38 +79,45 @@ function AuthPage() {
   }, [nav, target, syncing]);
 
   return (
-    <div className="grid min-h-screen place-items-center bg-hero px-5 py-12">
-      <div className="w-full max-w-md border border-border bg-card p-8 shadow-card">
-        <Logo />
-        <p className="mt-9 font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Access / Discord</p>
-        <h1 className="mt-3 font-display text-3xl font-bold uppercase leading-tight">Sign in to earn.</h1>
-        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          One account per person. Join the Discord server, watch ads, and get paid. You start with
-          {" "}{formatUsd(SIGNUP_BONUS_TOKENS)}.
-        </p>
-
-        {invite && (
-          <p className="mt-5 border-l-2 border-primary bg-background px-4 py-3 font-mono text-xs text-primary">
-            Invite code {invite.trim().toUpperCase()} will be applied after sign-in.
-          </p>
-        )}
-
-        {error && (
-          <div className="mt-5 border-l-2 border-hot bg-background px-4 py-3 text-sm text-hot">
-            {ERRORS[error] ?? "Sign-in failed. Please try again."}
-          </div>
-        )}
-
-        <div className="mt-8 space-y-3">
-          <DiscordButton next={target} invite={invite ?? undefined} />
-          <GoogleButton next={target} invite={invite ?? undefined} />
+    <div className="grid min-h-[100dvh] place-items-center bg-hero px-5 py-10">
+      <div className="panel w-full max-w-[440px] overflow-hidden">
+        <div className="aperture flex items-center justify-between rounded-none border-x-0 border-t-0 px-6 py-5">
+          <div className="[&_a]:text-[#eef6ff] [&_svg]:text-signal"><Logo /></div>
+          <span className="readout text-sm text-signal">+{formatUsd(SIGNUP_BONUS_TOKENS)}</span>
         </div>
 
-        <dl className="mt-8 divide-y border-y border-border font-mono text-xs">
-          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Login</dt><dd>Discord first. Google still works.</dd></div>
-          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Checks</dt><dd>Device and network signals stop duplicate accounts.</dd></div>
-          <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 uppercase tracking-widest text-muted-foreground">Data</dt><dd>Name, email, avatar. We never post for you.</dd></div>
-        </dl>
+        <div className="px-6 pb-7 pt-7 sm:px-8">
+          <p className="eyebrow text-primary">Access / Identity</p>
+          <h1 className="mt-3 font-display text-[28px] font-semibold leading-[1.05] text-foreground">
+            Sign in to earn.
+          </h1>
+          <p className="mt-3 text-[13px] leading-6 text-muted-foreground">
+            One account per person. Join the Discord server, watch ads, get paid.
+          </p>
+
+          {invite && (
+            <p className="mt-5 border-l-2 border-primary bg-secondary/60 px-4 py-3 font-mono text-[11px] text-foreground">
+              Invite {invite.trim().toUpperCase()} applied after sign-in.
+            </p>
+          )}
+
+          {error && (
+            <div role="alert" className="mt-5 border-l-2 border-hot bg-hot/8 px-4 py-3 text-[13px] leading-5 text-hot">
+              {ERRORS[error] ?? "Sign-in failed. Please try again."}
+            </div>
+          )}
+
+          <div className="mt-7 space-y-2.5">
+            <DiscordButton next={target} invite={invite ?? undefined} />
+            <GoogleButton next={target} invite={invite ?? undefined} />
+          </div>
+
+          <dl className="mt-8 divide-y border-y border-border font-mono text-[10px] uppercase tracking-[0.12em]">
+            <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">Login</dt><dd>Discord first. Google works too.</dd></div>
+            <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">API</dt><dd>Connect Discord to unlock keys.</dd></div>
+            <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">Data</dt><dd>Name, email, avatar. Never post for you.</dd></div>
+          </dl>
+        </div>
       </div>
     </div>
   );

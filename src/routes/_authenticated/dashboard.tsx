@@ -61,33 +61,33 @@ function Dashboard() {
     <div className="min-h-screen">
       <SiteHeader tokens={tokens} />
       <main className="mx-auto max-w-6xl px-5 py-10">
-        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Account / Overview</p>
-        <h1 className="mt-3 font-display text-3xl font-bold uppercase sm:text-4xl">Dashboard</h1>
+        <p className="eyebrow text-primary">Account / Overview</p>
+        <h1 className="mt-3 font-display text-[32px] font-semibold sm:text-[42px]">Dashboard</h1>
 
         {p.blocked && (
           <div className="mt-6 border-l-2 border-hot bg-card px-4 py-3 text-sm text-hot">{p.block_reason}</div>
         )}
 
-        <div className="mt-8 grid gap-px bg-border md:grid-cols-3">
-          <section className="bg-card p-6 md:col-span-2 md:p-8">
+        <div className="panel mt-8 grid gap-px overflow-hidden bg-border md:grid-cols-3">
+          <section className="aperture rounded-none border-0 p-6 md:col-span-2 md:p-9">
             <div className="flex items-center justify-between">
-              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Available balance</p>
-              <span className="border border-primary px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-primary">Spendable</span>
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal/70">Available balance</p>
+              <span className="border border-signal/35 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.2em] text-signal">Spendable</span>
             </div>
-            <p className="mt-5 font-mono text-5xl font-semibold tabular text-foreground sm:text-6xl">{formatUsd(tokens)}</p>
-            <p className="mt-2 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Ready to spend</p>
-            <div className="mt-8 flex flex-wrap gap-3 border-t border-border pt-6">
-              <Button variant="hero" asChild><Link to="/watch">Earn more</Link></Button>
-              <Button variant="outline" asChild><Link to="/chat">Open chat</Link></Button>
-              {data.isAdmin && <Button variant="outline" asChild><Link to="/admin">Admin</Link></Button>}
-              {data.isAdmin && <Button variant="outline" asChild><Link to="/agents">Agents</Link></Button>}
+            <p className="readout mt-6 text-[clamp(3.5rem,9vw,6rem)] font-medium leading-none text-[#eef6ff]">{formatUsd(tokens)}</p>
+            <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.2em] text-signal/60">Ready to spend</p>
+            <div className="mt-9 flex flex-wrap gap-2.5 border-t border-signal/20 pt-6">
+              <Button variant="hero" className="bg-signal text-[#121a21] hover:bg-white" asChild><Link to="/watch">Earn more</Link></Button>
+              <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/chat">Open chat</Link></Button>
+              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/admin">Admin</Link></Button>}
+              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/agents">Agents</Link></Button>}
             </div>
           </section>
           <section className="bg-card p-6 md:p-8">
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Watch ledger</p>
-            <p className="mt-5 font-mono text-4xl font-semibold tabular">{fmt(p.ads_watched ?? 0)}</p>
-            <p className="mt-1 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Ads verified</p>
-            <div className="mt-6 divide-y border-t border-border text-sm">
+            <p className="eyebrow">Watch ledger</p>
+            <p className="readout mt-5 text-4xl font-medium">{fmt(p.ads_watched ?? 0)}</p>
+            <p className="mt-1 eyebrow">Ads verified</p>
+            <div className="mt-6 divide-y border-t border-border text-[13px]">
               {data.earnings.length === 0 && <p className="py-4 text-muted-foreground">No rewards yet.</p>}
               {data.earnings.map((e) => (
                 <div key={e.id} className="flex justify-between gap-4 py-2.5">
@@ -99,25 +99,25 @@ function Dashboard() {
           </section>
         </div>
 
-        <section className="mt-8 border border-border border-l-2 border-l-primary bg-card p-6 md:p-8">
+        <section className="panel mt-8 border-l-2 border-l-primary p-6 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Referrals</p>
-              <h2 className="mt-3 font-display text-2xl font-bold uppercase">Invite people</h2>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              <p className="eyebrow text-primary">Referrals</p>
+              <h2 className="mt-3 font-display text-[26px] font-semibold">Invite people</h2>
+              <p className="mt-2 max-w-xl text-[13px] leading-6 text-muted-foreground">
                 Share your unique link. When a new person joins from it and signs in, you both get {formatUsd(INVITER_BONUS_TOKENS)}.
               </p>
             </div>
           </div>
 
-          <div className="mt-6 grid gap-px bg-border sm:grid-cols-2">
+          <div className="mt-6 grid gap-px border border-border bg-border sm:grid-cols-2">
             <div className="bg-background p-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">People invited</p>
-              <p className="mt-2 font-mono text-4xl font-semibold tabular text-foreground">{fmt((data as any).invite?.invitedCount ?? 0)}</p>
+              <p className="eyebrow">People invited</p>
+              <p className="readout mt-2 text-4xl font-medium">{fmt((data as any).invite?.invitedCount ?? 0)}</p>
             </div>
             <div className="bg-background p-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Earned from invites</p>
-              <p className="mt-2 font-mono text-4xl font-semibold tabular text-primary">{formatUsd((data as any).invite?.earnedTokens ?? 0)}</p>
+              <p className="eyebrow">Earned from invites</p>
+              <p className="readout mt-2 text-4xl font-medium text-primary">{formatUsd((data as any).invite?.earnedTokens ?? 0)}</p>
             </div>
           </div>
 
@@ -171,7 +171,7 @@ function Dashboard() {
           </p>
 
           <div className="mt-6 border-t border-border pt-5">
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">People you invited</p>
+            <p className="eyebrow">People you invited</p>
             <div className="mt-4 divide-y border-y border-border">
               {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number }[]).length === 0 && (
                 <p className="py-4 text-sm text-muted-foreground">No one yet. Post your link and you’ll see them here.</p>
@@ -189,11 +189,11 @@ function Dashboard() {
           </div>
         </section>
 
-        <section className="mt-8 border border-border bg-card p-6 md:p-8">
+        <section className="panel mt-8 p-6 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Credentials</p>
-              <h2 className="mt-2 font-display text-2xl font-bold uppercase">API keys</h2>
+              <p className="eyebrow">Credentials</p>
+              <h2 className="mt-2 font-display text-[26px] font-semibold">API keys</h2>
               <p className="mt-2 text-sm text-muted-foreground">Keys spend from the shared balance above.</p>
               {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
               {hasDiscord && !p.joined_guild && (
@@ -248,9 +248,9 @@ function Dashboard() {
           </div>
         </section>
 
-        <section className="mt-8 border border-border bg-card p-6 md:p-8">
-          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Usage</p>
-          <h2 className="mt-2 font-display text-2xl font-bold uppercase">Recent API calls</h2>
+        <section className="panel mt-8 p-6 md:p-8">
+          <p className="eyebrow">Usage</p>
+          <h2 className="mt-2 font-display text-[26px] font-semibold">Recent API calls</h2>
           <div className="mt-6 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-y border-border font-mono text-[10px] uppercase tracking-widest text-muted-foreground">

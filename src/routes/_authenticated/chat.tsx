@@ -51,42 +51,42 @@ function ChatPage() {
     <div className="min-h-screen">
       <SiteHeader tokens={tokens} />
       <main className="mx-auto max-w-4xl px-5 py-10">
-        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Session / Chat</p>
-        <h1 className="mt-3 font-display text-3xl font-bold uppercase sm:text-4xl">Model console</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        <p className="eyebrow text-primary">Session / Chat</p>
+        <h1 className="mt-3 font-display text-[32px] font-semibold sm:text-[42px]">Model console</h1>
+        <p className="mt-3 max-w-2xl text-[13px] leading-6 text-muted-foreground">
           Calls are billed by measured prompt and response size, multiplied by the model rate. Same balance as your API keys.
         </p>
 
-        <div className="mt-8 grid gap-px border border-border bg-border md:grid-cols-[1fr_auto]">
+        <div className="panel mt-8 grid gap-px overflow-hidden bg-border md:grid-cols-[1fr_auto]">
           <div className="bg-card p-4">
-            <label htmlFor="model" className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Model</label>
-            <select id="model" className="mt-2 w-full border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary" value={model} onChange={(e) => setModel(e.target.value)}>
+            <label htmlFor="model" className="eyebrow">Model</label>
+            <select id="model" className="mt-2 h-10 w-full rounded-[4px] border border-input bg-background px-3 font-mono text-xs outline-none focus:border-primary" value={model} onChange={(e) => setModel(e.target.value)}>
               {Object.entries(MODELS).map(([id, m]) => <option key={id} value={id}>{m.label} · {id} x{m.multiplier}</option>)}
             </select>
           </div>
-          <div className="bg-card p-4 md:w-56">
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Rate / balance</p>
-            <p className="mt-2 font-mono text-sm tabular"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {formatUsd(tokens)}</p>
-            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          <div className="bg-card p-4 md:w-60">
+            <p className="eyebrow">Rate / balance</p>
+            <p className="readout mt-2 text-sm"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {formatUsd(tokens)}</p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               Reserve ~{formatUsd(estimate)}{lastCost !== null ? ` · last ${formatUsd(lastCost)}` : ""}
             </p>
           </div>
         </div>
 
-        <div className="mt-4 min-h-[52vh] border border-border bg-card p-5">
+        <div className="aperture mt-4 min-h-[52vh] p-5 sm:p-7">
           {msgs.map((m, i) => (
-            <article key={i} className="mb-5 border-l-2 border-border pl-4 last:mb-0" style={{ borderLeftColor: m.role === "user" ? "var(--primary)" : "var(--border)" }}>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{m.role === "user" ? "You" : model}</p>
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{m.content}</p>
+            <article key={i} className="mb-5 border-l-2 border-signal/25 pl-4 last:mb-0" style={{ borderLeftColor: m.role === "user" ? "var(--signal)" : "rgba(126,206,255,0.2)" }}>
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal/70">{m.role === "user" ? "You" : model}</p>
+              <p className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-[#e4eef7]">{m.content}</p>
             </article>
           ))}
-          {busy && <p className="font-mono text-xs text-muted-foreground">Waiting for model...</p>}
+          {busy && <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-signal/70">Waiting for model...</p>}
         </div>
 
         <div className="mt-4 flex gap-2">
           <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask something..." aria-label="Message"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
-          <Button onClick={() => void send()} disabled={busy || !input.trim()}>Send</Button>
+          <Button variant="hero" className="px-7" onClick={() => void send()} disabled={busy || !input.trim()}>Send</Button>
         </div>
       </main>
     </div>

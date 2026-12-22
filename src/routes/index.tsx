@@ -2,9 +2,10 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
+import { Aperture } from "@/components/tf/Aperture";
 import { Button } from "@/components/ui/button";
 import { fetchMe } from "@/lib/auth-client";
-import { INVITER_BONUS_TOKENS, REWARD_TOKENS_PER_AD } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD } from "@/lib/rules";
 import { updateProfile } from "@/lib/api/platform.functions";
 import { formatUsd } from "@/lib/money";
 
@@ -47,21 +48,23 @@ const DEVICES = [
 ];
 
 const QUESTIONS = [
-  { q: "role" as keyof Survey, t: "Who are you?", sub: "Pick one so we get you the right ads.", opts: ROLES, multi: false },
-  { q: "interests" as keyof Survey, t: "What interests you?", sub: "Pick all that fit. We'll match what you care about.", opts: INTERESTS, multi: true },
-  { q: "device" as keyof Survey, t: "Main device?", sub: "So videos load and look great.", opts: DEVICES, multi: false },
+  { q: "role" as keyof Survey, t: "Who are you?", sub: "One tap so we get you the right ads.", opts: ROLES, multi: false },
+  { q: "interests" as keyof Survey, t: "What interests you?", sub: "Pick all that fit.", opts: INTERESTS, multi: true },
+  { q: "device" as keyof Survey, t: "Main device?", sub: "So videos load clean.", opts: DEVICES, multi: false },
 ] as const;
 
 function Index() {
   const nav = useNavigate();
   const [signedIn, setSignedIn] = useState(false);
   const [tokens, setTokens] = useState<number | null>(null);
+  const [apertureOpen, setApertureOpen] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [survey, setSurvey] = useState<Survey>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const updateFn = useServerFn(updateProfile);
+  const rewardLabel = formatUsd(REWARD_TOKENS_PER_AD);
 
   useEffect(() => {
     try {
@@ -161,41 +164,44 @@ function Index() {
     }
   };
 
+  const openAperture = useCallback(() => setApertureOpen(true), []);
   const current = QUESTIONS[step]!;
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-[100dvh] flex-col bg-hero">
       <SiteHeader tokens={signedIn ? tokens : null} />
 
-      <section className="border-b border-border">
-        <div className="mx-auto max-w-3xl px-5 py-16 sm:py-24">
-          <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted-foreground">Videotron</p>
-          <p className="mt-6 max-w-xl text-[15px] leading-7 text-foreground/85">
-            Watch verified tech ads. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad. Spend it on Opus, GPT-6, and the API.
-          </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-5 py-8 sm:py-12">
+        <div className="mb-4 flex items-center justify-between eyebrow">
+          <span>Verified attention</span>
+          <span>No card</span>
+        </div>
+
+        <Aperture open={apertureOpen} onOpen={openAperture} rewardLabel={rewardLabel} />
+
+        <div className="mt-6 flex flex-col gap-4 sm:mt-8 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3">
+            <p className="max-w-md text-[14px] leading-6 text-foreground/85">
+              Watch verified tech ads. Earn {rewardLabel} each. Spend it on Opus, GPT-6, and the API.
+            </p>
             <Button
               variant="hero"
               size="lg"
-              className="h-12 w-full justify-center px-7 font-mono text-[11px] uppercase tracking-[0.16em] shadow-none sm:w-auto"
-              onClick={() => { setSurveyOpen(true); setStep(0); }}
+              className="h-12 w-full px-8 sm:w-fit"
+              onClick={() => { openAperture(); setSurveyOpen(true); setStep(0); }}
             >
               Start watching
             </Button>
-            <button onClick={goWatch} className="h-12 px-2 text-left font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground sm:px-4">
-              {signedIn ? "Open watch" : "Sign in"}
-            </button>
           </div>
-          <p className="mt-8 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            Discord + Google sign-in · No card
-          </p>
+          <div className="flex items-center gap-5 eyebrow">
+            <span>Discord + Google</span>
+            <span>USD only</span>
+          </div>
         </div>
-      </section>
-
-
+      </main>
 
       <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-5 py-7 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-5 py-5 eyebrow sm:flex-row sm:items-center sm:justify-between">
           <span>© {new Date().getFullYear()} Videotron</span>
           <div className="flex gap-5">
             <Link to="/watch" className="hover:text-foreground">Watch</Link>
@@ -205,7 +211,6 @@ function Index() {
         </div>
       </footer>
 
-      {/* iPhone-first survey popup */}
       {surveyOpen && (
         <SurveyPopup
           step={step}
@@ -256,56 +261,51 @@ function SurveyPopup({
   onSave: () => void;
   signedIn: boolean;
 }) {
-  const progress = ((step + (answered ? 1 : 0)) / QUESTIONS.length) * 100;
   const isLast = step === QUESTIONS.length - 1;
   const isMulti = !!question.multi;
   const selectedCount = isMulti && Array.isArray(survey.interests) ? survey.interests.length : 0;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 backdrop-blur-md sm:items-center sm:p-6"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-foreground/40 backdrop-blur-[2px] sm:items-center sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-label="Quick setup"
     >
       <div
-        className="relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-[30px] border border-white/10 bg-card shadow-[0_24px_90px_rgba(0,0,0,0.6)] sm:max-w-[500px] sm:rounded-[28px]"
+        className="panel relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-b-none sm:max-w-[480px] sm:rounded-[10px]"
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="flex justify-center pt-3 sm:hidden">
-          <div className="h-1 w-10 rounded-full bg-white/15" />
-        </div>
-
-        <div className="flex items-start justify-between gap-4 px-5 pb-2 pt-4 sm:px-7 sm:pt-6">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">Before you start</p>
-            <p className="mt-1 text-[13px] leading-5 text-muted-foreground">3 quick taps. Then you watch and earn.</p>
+        <div className="aperture rounded-none border-x-0 border-t-0 px-5 pb-5 pt-4 sm:px-7 sm:pt-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal">Calibration / 0{step + 1}</p>
+              <p className="mt-1.5 text-[12px] text-[#a9bfd0]">3 taps. Then you watch and earn.</p>
+            </div>
+            <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center border border-signal/25 text-signal transition-colors hover:border-signal active:scale-95">
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="square" strokeWidth={1.5} d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
           </div>
-          <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-muted-foreground active:scale-95">
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" /></svg>
-          </button>
-        </div>
-
-        <div className="px-5 pb-3 sm:px-7">
-          <div className="flex gap-2">
+          <div className="mt-5 flex gap-1.5">
             {QUESTIONS.map((_, i) => (
-              <div key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
-                <div className={`h-full rounded-full bg-primary transition-all duration-300 ${i < step ? "w-full" : i === step ? (answered ? "w-full" : "w-[45%]") : "w-0"}`} />
+              <div key={i} className="h-[2px] flex-1 bg-signal/20">
+                <div className={`h-full bg-signal transition-all duration-300 ${i < step ? "w-full" : i === step ? (answered ? "w-full" : "w-[40%]") : "w-0"}`} />
               </div>
             ))}
           </div>
-          <div className="mt-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Step {step + 1}/{QUESTIONS.length}</p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{isMulti ? `${selectedCount} selected` : (answered ? "Selected" : "Pick one")}</p>
-          </div>
         </div>
 
-        <div className="overflow-y-auto px-5 pb-4 pt-2 sm:px-7">
-          <h2 className="font-display text-[2.15rem] font-extrabold uppercase leading-[0.9] tracking-[-0.03em] text-foreground sm:text-[2.6rem]">{question.t}</h2>
-          <p className="mt-3 text-[14px] leading-6 text-muted-foreground">{question.sub}</p>
+        <div className="overflow-y-auto px-5 pb-4 pt-6 sm:px-7">
+          <div className="flex items-center justify-between eyebrow">
+            <span>Step {step + 1}/{QUESTIONS.length}</span>
+            <span>{isMulti ? `${selectedCount} selected` : answered ? "Selected" : "Pick one"}</span>
+          </div>
+          <h2 className="mt-3 font-display text-[28px] font-semibold leading-[1.05] text-foreground sm:text-[34px]">{question.t}</h2>
+          <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{question.sub}</p>
 
-          <div className="mt-6 grid gap-3">
+          <div className="mt-5 grid gap-2.5">
             {question.opts.map((o) => {
               const val = survey[question.q];
               const selected = isMulti ? (Array.isArray(val) && val.includes(o.id)) : val === o.id;
@@ -315,54 +315,52 @@ function SurveyPopup({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => onSelect(o.id)}
-                  className={`flex min-h-[62px] w-full items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 text-left transition-all duration-150 active:scale-[0.985] ${
+                  className={`flex min-h-[60px] w-full items-center justify-between gap-4 rounded-[4px] border px-4 py-3 text-left transition-[background-color,border-color,color] duration-100 active:scale-[0.99] ${
                     selected
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "border-white/10 bg-white/[0.03] text-foreground"
+                      : "border-input bg-card text-foreground hover:border-foreground"
                   }`}
                 >
                   <span className="flex min-w-0 flex-col items-start">
-                    <span className="font-display text-[1.05rem] font-bold uppercase leading-none tracking-[-0.01em] sm:text-[1.15rem]">{o.label}</span>
-                    <span className={`mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] ${selected ? "text-primary-foreground/75" : "text-muted-foreground"}`}>{o.desc}</span>
+                    <span className="font-display text-[15px] font-semibold leading-none tracking-[-0.01em]">{o.label}</span>
+                    <span className={`mt-1.5 font-mono text-[9px] uppercase tracking-[0.14em] ${selected ? "text-primary-foreground/80" : "text-muted-foreground"}`}>{o.desc}</span>
                   </span>
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[13px] font-bold ${selected ? "border-primary-foreground/20 bg-primary-foreground text-primary" : "border-white/12 bg-transparent text-transparent"}`}>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center border text-[12px] font-medium ${selected ? "border-primary-foreground/40 bg-primary-foreground text-primary" : "border-input text-transparent"}`}>
                     {selected ? "✓" : ""}
                   </span>
                 </button>
               );
             })}
           </div>
-          {isMulti && <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Select all that apply</p>}
+          {isMulti && <p className="mt-3 eyebrow">Select all that apply</p>}
         </div>
 
-        <div className="border-t border-white/10 bg-card px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6">
+        <div className="border-t border-border bg-card px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6">
           {isLast && answered && signedIn ? (
             <div className="space-y-2">
-              <Button variant="hero" className="h-14 w-full rounded-2xl font-mono text-[12px] uppercase tracking-[0.16em] shadow-none" disabled={saving} onClick={onSave}>
+              <Button variant="hero" className="h-12 w-full" disabled={saving} onClick={onSave}>
                 {saving ? "Saving…" : saved ? "Saved ✓" : "Save & start watching"}
               </Button>
-              <button onClick={onClose} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Not now</button>
+              <button onClick={onClose} className="h-10 w-full eyebrow hover:text-foreground">Not now</button>
             </div>
           ) : isLast && answered && !signedIn ? (
             <div className="space-y-2">
-              <Button variant="hero" className="h-14 w-full rounded-2xl font-mono text-[12px] uppercase tracking-[0.16em] shadow-none" onClick={() => { try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch {} onSignIn(); }}>
+              <Button variant="hero" className="h-12 w-full" onClick={() => { try { localStorage.setItem(SURVEY_KEY, JSON.stringify(survey)); localStorage.setItem(SURVEY_SEEN_KEY, "1"); } catch {} onSignIn(); }}>
                 Continue to sign in
               </Button>
-              <p className="px-2 text-center text-[12px] leading-5 text-muted-foreground">Sign in with Discord or Google. Then watch ads and earn cash.</p>
+              <p className="px-2 text-center text-[12px] leading-5 text-muted-foreground">Sign in with Discord or Google. Then watch ads and earn dollars.</p>
             </div>
           ) : (
             <div className="space-y-2">
               <Button
                 variant={answered ? "hero" : "outline"}
-                className={`h-14 w-full rounded-2xl font-mono text-[12px] uppercase tracking-[0.16em] shadow-none ${!answered ? "border-white/10 bg-white/[0.03] text-muted-foreground" : ""}`}
+                className="h-12 w-full"
                 onClick={onNext}
                 disabled={!answered}
               >
                 {answered ? (isLast ? "Finish" : "Continue") : (isMulti ? "Pick at least one" : "Pick one to continue")}
               </Button>
-              <button onClick={onSkip} className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                Skip for now
-              </button>
+              <button onClick={onSkip} className="h-10 w-full eyebrow hover:text-foreground">Skip for now</button>
             </div>
           )}
         </div>

@@ -25,10 +25,10 @@ function Invite() {
 
   return (
     <div className="grid min-h-screen place-items-center bg-hero px-5">
-      <div className="w-full max-w-md border border-border bg-card p-8 text-center shadow-card">
+      <div className="panel w-full max-w-md p-8 text-center">
         <VideoMark className="mx-auto h-10 w-10 text-primary" />
-        <p className="mt-6 font-mono text-[11px] uppercase tracking-[0.24em] text-primary">Invite / {clean || "invalid"}</p>
-        <h1 className="mt-3 font-display text-2xl font-bold uppercase">
+        <p className="mt-6 eyebrow text-primary">Invite / {clean || "invalid"}</p>
+        <h1 className="mt-3 font-display text-[24px] font-semibold">
           {/^[A-Z0-9-]{4,32}$/.test(clean) ? "Opening sign-in..." : "Invalid invite link"}
         </h1>
         {!/^[A-Z0-9-]{4,32}$/.test(clean) && (
