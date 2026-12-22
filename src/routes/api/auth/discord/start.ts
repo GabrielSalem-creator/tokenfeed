@@ -23,7 +23,7 @@ export const Route = createFileRoute("/api/auth/discord/start")({
         const session = await verifyValue<{ uid: string }>(cookies["tf_session"]).catch(() => null);
         const linkUserId = session?.uid ? String(session.uid) : null;
 
-        if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.DISCORD_BOT_TOKEN) {
+        if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
           return Response.redirect(`${url.origin}/auth?${authQuery.toString()}`, 302);
         }
 

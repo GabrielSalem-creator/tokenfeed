@@ -88,7 +88,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
 
         if (oauthError === "access_denied") return fail(origin, "cancelled", "/watch");
         if (oauthError) return fail(origin, "discord_cancelled", "/watch");
-        if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.DISCORD_BOT_TOKEN) {
+        if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
           return fail(origin, "discord_not_configured", "/watch");
         }
         if (!code || !state) return fail(origin, "missing_code", "/watch");
@@ -123,7 +123,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         if (d.verified === false) return fail(landingOrigin, "discord_email_not_verified", next, invite);
 
         let joinedGuild = false;
-        if (env.DISCORD_GUILD_ID) {
+        if (env.DISCORD_GUILD_ID && env.DISCORD_BOT_TOKEN) {
           const join = await discordApi<unknown>(
             `https://discord.com/api/guilds/${encodeURIComponent(env.DISCORD_GUILD_ID)}/members/${encodeURIComponent(d.id)}`,
             {
