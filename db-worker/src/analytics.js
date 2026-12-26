@@ -87,7 +87,7 @@ export function loadUserRows(L, now = Date.now()) {
     else segment = "dormant";
     return {
       id: u.id, email: u.email, name: u.display_name, created_at: u.created_at, country: u.country, blocked: !!u.blocked, block_reason: u.block_reason,
-      credits, adsWatched: Number(u.ads_watched), discord: !!u.discord_id, hasProfile: !!u.profile, invited: !!u.invited_by,
+      credits, adsWatched: Number(u.ads_watched), discord: !!u.discord_id, inGuild: !!u.joined_guild, hasProfile: !!u.profile, invited: !!u.invited_by,
       starts, completes, claims: claimN, watchedSec: Math.round(Number(s?.watched_ms ?? 0) / 1000),
       firstStart: s?.first_start ?? null, firstClaim: c?.first_claim ?? null, firstCall: a?.first_call ?? null, firstKey: k?.first_key ?? null,
       keys: Number(k?.n ?? 0), apiCalls: calls, apiCost: Number(a?.cost ?? 0),
@@ -301,6 +301,16 @@ export function buildAnalytics(L, opts = {}) {
     apiErrors: evCount("api_error", "reason").slice(0, 8),
   };
 
+  const dj = L.q(`SELECT kind, detail FROM system_events WHERE kind IN ('discord_join_ok','discord_join_fail','discord_join_skipped') AND created_at >= ?`, since);
+  const djFail = new Map();
+  for (const e of dj) if (e.kind !== "discord_join_ok") inc(djFail, e.kind === "discord_join_skipped" ? String(e.detail) : String(e.detail).replace(/\d{6,}/g, "#"));
+  api.discordJoin = {
+    ok: dj.filter((e) => e.kind === "discord_join_ok").length,
+    failed: dj.filter((e) => e.kind !== "discord_join_ok").length,
+    reasons: [...djFail].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n).slice(0, 6),
+    linkedNotInServer: rows.filter((u) => u.discord && !u.inGuild).length,
+  };
+
   // ---------- Audience ----------
   const dim = (keyFn) => {
     const m = new Map();
@@ -374,6 +384,8 @@ export function buildAnalytics(L, opts = {}) {
   if (bad.length) add("high", "api", `Failing models: ${bad.map((m) => `${m.model} ${m.failRate}%`).join(", ")}`, "Refunded (failed) calls divided by all calls.", "Check the provider/fallback for these models; failures are the fastest way to lose an API user.");
   if (traffic.visitors >= 20 && traffic.visitorToSignup != null && traffic.visitorToSignup < 8) add("medium", "design", `Only ${traffic.visitorToSignup}% of visitors sign up`, `${traffic.visitors} visitors, ${traffic.sawAuth} reached sign-in, ${traffic.clickedAuth} clicked a provider.`, "Tighten the hero, show the payout and a live example above the fold.");
   if (traffic.authErrors.length && traffic.authErrors.reduce((a, r) => a + r.n, 0) >= 3) add("medium", "auth", "Sign-in errors are costing signups", traffic.authErrors.slice(0, 3).map((r) => `${r.key} ×${r.n}`).join(", "), "Fix the top error first.");
+  if (api.discordJoin.failed >= 1) add("high", "discord", `Auto-add to the Discord server is failing (${api.discordJoin.failed} attempts)`, api.discordJoin.reasons.map((r) => `${r.reason} ×${r.n}`).join("; ") || "no detail", "Admin → Settings → 'Check Discord bot' tells you exactly which prerequisite is broken (token, bot not in server, or missing Create Invite).");
+  else if (api.discordJoin.linkedNotInServer >= 2) add("medium", "discord", `${api.discordJoin.linkedNotInServer} users linked Discord but aren't in your server`, "Their join either failed before logging was added or they linked before the bot was set up.", "Run 'Check Discord bot' in Settings; users get a manual invite button once you set discordInviteUrl in brand.ts.");
   const sev = { high: 0, medium: 1, info: 2 };
   insights.sort((a, b) => sev[a.severity] - sev[b.severity]);
 

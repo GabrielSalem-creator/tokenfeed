@@ -254,3 +254,46 @@ export const getUserJourney = createServerFn({ method: "GET" })
     assertAdmin(context.isAdmin);
     return await db<{ row: Record<string, any> | null; events: { created_at: string; kind: string; path: string | null; props: string | null }[]; sessions: { started_at: string; watched_ms: number; required_ms: number; beats: number; completed: number; claimed: number; company: string | null; platform: string | null }[]; usage: { created_at: string; model: string; cost: number; refunded: number }[] }>("adminUserJourney", { userId: data.userId });
   });
+
+export type DiscordCheck = {
+  ok: boolean;
+  steps: { label: string; ok: boolean; detail: string }[];
+  fix: string | null;
+};
+
+/** Admin-only: verifies every prerequisite of the "auto-add users to the server" feature and says exactly what is wrong. */
+export const checkDiscordBot = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .handler(async ({ context }): Promise<DiscordCheck> => {
+    assertAdmin(context.isAdmin);
+    const env = cfEnv();
+    const steps: DiscordCheck["steps"] = [];
+    const add = (label: string, ok: boolean, detail: string) => steps.push({ label, ok, detail });
+    add("Web Worker has DISCORD_CLIENT_ID", !!env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_ID ? "set" : "missing");
+    add("Web Worker has DISCORD_CLIENT_SECRET", !!env.DISCORD_CLIENT_SECRET, env.DISCORD_CLIENT_SECRET ? "set" : "missing");
+    add("Web Worker has DISCORD_GUILD_ID", !!env.DISCORD_GUILD_ID, env.DISCORD_GUILD_ID ? "set" : "missing");
+    add("Web Worker has DISCORD_BOT_TOKEN", !!env.DISCORD_BOT_TOKEN, env.DISCORD_BOT_TOKEN ? "set" : "missing: secrets are per Worker, set it on the `tokenfeed` Worker");
+    let fix: string | null = null;
+    if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_GUILD_ID) {
+      fix = "Set the missing value(s) on the tokenfeed Worker: `npx wrangler secret put DISCORD_BOT_TOKEN` (Cloudflare dashboard → Workers → tokenfeed → Settings → Variables and Secrets), then redeploy.";
+      return { ok: false, steps, fix };
+    }
+    const headers = { authorization: `Bot ${env.DISCORD_BOT_TOKEN}` };
+    const get = async (path: string) => {
+      try { const r = await fetch(`https://discord.com/api/v10${path}`, { headers }); return { status: r.status, body: (await r.json().catch(() => null)) as any }; }
+      catch (e) { return { status: 0, body: { message: String(e) } }; }
+    };
+    const me = await get("/users/@me");
+    add("Bot token is valid", me.status === 200, me.status === 200 ? `bot: ${me.body?.username} (${me.body?.id})` : `Discord said ${me.status}: ${me.body?.message ?? "?"}`);
+    if (me.status !== 200) return { ok: false, steps, fix: "The bot token is wrong or was reset. In the Discord Developer Portal → your application → Bot → Reset Token, then set it as DISCORD_BOT_TOKEN on the tokenfeed Worker and redeploy." };
+    add("Bot belongs to the same app as the login (DISCORD_CLIENT_ID)", String(me.body?.id) === String(env.DISCORD_CLIENT_ID), `bot id ${me.body?.id} vs client id ${env.DISCORD_CLIENT_ID}`);
+    const guilds = await get("/users/@me/guilds");
+    const g = Array.isArray(guilds.body) ? (guilds.body as any[]).find((x) => String(x.id) === String(env.DISCORD_GUILD_ID)) : null;
+    add("Bot is a member of the server", !!g, g ? `in "${g.name}"` : `not in server ${env.DISCORD_GUILD_ID}`);
+    if (!g) return { ok: false, steps, fix: "Add the bot to your server: open https://discord.com/oauth2/authorize?client_id=" + env.DISCORD_CLIENT_ID + "&scope=bot&permissions=1 while logged in as an owner/admin of the server and pick it." };
+    const perms = BigInt(g.permissions ?? "0");
+    const canInvite = (perms & 1n) === 1n || (perms & 8n) === 8n;
+    add("Bot has Create Instant Invite (needed to add members)", canInvite, canInvite ? "yes" : "missing: Server Settings → Roles → the bot's role → enable Create Invite");
+    if (!canInvite) return { ok: false, steps, fix: "Give the bot's role the 'Create Invite' permission (or Administrator), in the server's role settings." };
+    return { ok: steps.every((s) => s.ok), steps, fix: steps.every((s) => s.ok) ? "Everything checks out. If users still aren't added, see the 'Discord join' numbers in Analytics for the exact Discord error each failed attempt got." : "Fix the red item above." };
+  });

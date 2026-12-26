@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getDashboard, createApiKey, revokeApiKey, requestModel } from "@/lib/api/platform.functions";
 import { track } from "@/lib/track";
+import { BRAND } from "@/lib/brand";
 import { API_KEY_COOKIE, discordSignInUrl } from "@/lib/auth-client";
 import { formatUsd } from "@/lib/money";
 import { SiteHeader } from "@/components/tf/SiteHeader";
@@ -213,8 +214,9 @@ function Dashboard() {
               {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
               {hasDiscord && !p.joined_guild && (
                 <p className="mt-2 text-sm text-hot">
-                  Discord linked. Auto-join vdo-x.art is waiting on the bot invite.
-                  {" "}<a className="underline" href="https://discord.com/oauth2/authorize?client_id=1584619455856644120&scope=bot&permissions=1" target="_blank" rel="noreferrer">Add bot</a>
+                  We couldn't add you to the Discord server automatically.
+                  {BRAND.discordInviteUrl ? <>{" "}<a className="underline" href={BRAND.discordInviteUrl} target="_blank" rel="noreferrer">Join manually</a></> : " Message us and we'll add you."}
+                  {data.isAdmin && <>{" "}<span className="text-muted-foreground">(Admin: run “Check Discord bot” in Admin → Settings.)</span></>}
                 </p>
               )}
             </div>

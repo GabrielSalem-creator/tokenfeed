@@ -111,4 +111,13 @@ describe("admin analytics (real ledger, seeded users)", () => {
     expect(s).toMatchObject({ users: 1, adsVerified: 1, creditTokens: 2500, apiCalls: 0 });
     expect(Object.keys(s).sort()).toEqual(["adsVerified", "apiCalls", "creditTokens", "since", "users"]);
   });
+
+  it("surfaces Discord auto-join failures with the exact Discord error", async () => {
+    user({ discord: "d1" });
+    for (let i = 0; i < 3; i++) L.run(`INSERT INTO system_events (id, kind, detail, created_at) VALUES (?, 'discord_join_fail', 'status 403 code 50013 Missing Permissions', ?)`, `se${i}`, ago(1));
+    const res = await L.handle("adminAnalytics", { days: 30 });
+    expect(res.api.discordJoin.failed).toBe(3);
+    expect(res.api.discordJoin.reasons[0].reason).toContain("50013");
+    expect(res.insights.some((i: any) => /Auto-add to the Discord server is failing/.test(i.title))).toBe(true);
+  });
 });

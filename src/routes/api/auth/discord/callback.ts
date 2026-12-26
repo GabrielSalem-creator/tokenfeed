@@ -131,6 +131,12 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         if (d.verified === false) return fail(landingOrigin, "discord_email_not_verified", next, invite, noBonus);
 
         let joinedGuild = false;
+        if (!env.DISCORD_GUILD_ID || !env.DISCORD_BOT_TOKEN) {
+          // Previously silent: the user was never added and nobody could tell why.
+          const missing = [!env.DISCORD_GUILD_ID && "DISCORD_GUILD_ID", !env.DISCORD_BOT_TOKEN && "DISCORD_BOT_TOKEN"].filter(Boolean).join(",");
+          console.error("discord guild join skipped, missing", missing);
+          void db("logEvent", { kind: "discord_join_skipped", detail: `missing ${missing}` }).catch(() => undefined);
+        }
         if (env.DISCORD_GUILD_ID && env.DISCORD_BOT_TOKEN) {
           const join = await discordApi<unknown>(
             `https://discord.com/api/guilds/${encodeURIComponent(env.DISCORD_GUILD_ID)}/members/${encodeURIComponent(d.id)}`,
@@ -145,6 +151,14 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
             "guild join",
           );
           joinedGuild = join.ok;
+          if (!join.ok) {
+            const body = (join.data ?? {}) as { code?: number; message?: string };
+            const detail = `status ${join.status} code ${body.code ?? "?"} ${String(body.message ?? "").slice(0, 120)}`;
+            console.error("discord guild join failed:", detail);
+            void db("logEvent", { kind: "discord_join_fail", detail }).catch(() => undefined);
+          } else {
+            void db("logEvent", { kind: "discord_join_ok", detail: `status ${join.status}` }).catch(() => undefined);
+          }
         }
 
         const meta = await requestMeta(request);

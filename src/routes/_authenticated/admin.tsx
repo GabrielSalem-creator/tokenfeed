@@ -3,7 +3,7 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings, getAnalytics, getUserJourney, type AdminChatSnapshot } from "@/lib/api/admin.functions";
+import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings, getAnalytics, getUserJourney, checkDiscordBot, type AdminChatSnapshot } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
 import { formatUsd, tokensFromUsd } from "@/lib/money";
 import { postChatMessage } from "@/lib/api/chat.functions";
@@ -469,6 +469,29 @@ function LiveChat({ refresh }: { refresh: () => void }) {
 }
 
 function SettingsTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
+  return (<div className="space-y-6"><SettingsMain data={data} refresh={refresh} /><DiscordCheck /></div>);
+}
+
+function DiscordCheck() {
+  const fn = useServerFn(checkDiscordBot);
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<Awaited<ReturnType<typeof checkDiscordBot>> | null>(null);
+  return (
+    <div className="panel p-6 shadow-card">
+      <h2 className="text-xl font-bold">Discord auto-join</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Checks every prerequisite for adding new users to your server and says what to fix.</p>
+      <Button className="mt-4" disabled={busy} onClick={async () => { setBusy(true); try { setRes(await fn()); } catch { toast.error("Check failed"); } finally { setBusy(false); } }}>{busy ? "Checking…" : "Check Discord bot"}</Button>
+      {res && (
+        <div className="mt-5 space-y-2 text-sm">
+          {res.steps.map((s) => <div key={s.label} className="flex items-start gap-3 border-b border-border pb-2"><span className={`font-mono ${s.ok ? "text-primary" : "text-hot"}`}>{s.ok ? "OK" : "FAIL"}</span><span className="flex-1">{s.label}<span className="block text-xs text-muted-foreground">{s.detail}</span></span></div>)}
+          {res.fix && <p className={`mt-3 border-l-2 px-3 py-2 ${res.ok ? "border-primary" : "border-hot"}`}>{res.fix}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SettingsMain({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const saveFn = useServerFn(saveSettings);
   const [n, setN] = useState(data.settings.sponsorEveryN);
   const [payout, setPayout] = useState(formatUsd(data.settings.adRewardTokens ?? 2500).replace("$", ""));
