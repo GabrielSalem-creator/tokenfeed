@@ -21,9 +21,9 @@ is not in those tabs, so it was not available. Tracking added earlier will colle
 3. **Two power users carry the metrics.** Rage Bird ran about 40 deepseek/flint calls at $1.89 each. That is automated or batch usage, and is the product
    behaving like an API, not an ad-watching habit. Nothing re-engaged him after the $5 rate went away.
 4. **Acquisition is spiky and unretained.** Half of all signups came on one day. The cohort that arrived 5-10 hours ago has not had time to prove retention,
-   but 0 of the ~30 have more than 1 ad. They are the cohort to win back now.
-5. **Referrals work and are concentrated.** Shreyash holds 16 invites and earned $10 from 4 completed referrals, all of whom
-   watched ads (Kirthan, Swarna) or spent. People who arrive through a person convert better than anonymous traffic.
+   and only 3 of them have watched more than 1 ad (Puper 10, Kai OP 2, Ariel 2). Most of the rest still hold the untouched $1. They are the cohort to win back now.
+5. **Referrals work and are concentrated.** Shreyash holds 16 invites and earned $10 from 4 completed referrals, two of whom
+   (Kirthan, Swarna) went on to watch 2-3 ads at the old $5 rate; the other two (Tekin, Alexei) watched nothing. Sample is tiny, so treat "referred users convert better" as a hypothesis to check, not a finding.
 6. **Proof-of-watch answers show real viewing.** Free-text answers (Linear, n8n, Descript) are specific. That is good, and it is
    an asset: they are the raw material for real testimonials, with permission.
 
