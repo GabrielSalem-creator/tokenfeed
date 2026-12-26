@@ -1,17 +1,42 @@
 import { describe, it, expect } from "vitest";
-import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, DAILY_AD_LIMIT, parseAdUrl, looksHumanTyped, interleave } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, MIN_RESPONSE_WORDS, DAILY_AD_LIMIT, modelUnlockProgress, parseAdUrl, looksHumanTyped, parseGraderVerdict, interleave } from "@/lib/rules";
 
 const good = "This product generates fast video clips from text prompts easily";
 
 describe("earning rules", () => {
-  it("pays 50,000 tokens per ad", () => expect(REWARD_TOKENS_PER_AD).toBe(50000));
+  it("pays 20,000 tokens ($2.00) per ad", () => expect(REWARD_TOKENS_PER_AD).toBe(20_000));
   it("requires 60 seconds of watching", () => expect(MIN_WATCH_SECONDS).toBe(60));
-  it("requires 40 typed characters", () => expect(MIN_RESPONSE_CHARS).toBe(40));
+  it("requires 60 typed characters", () => expect(MIN_RESPONSE_CHARS).toBe(60));
+  it("requires 10 words", () => expect(MIN_RESPONSE_WORDS).toBe(10));
   it("caps at 50 ads per day", () => expect(DAILY_AD_LIMIT).toBe(50));
   it("accepts a typed answer", () => expect(looksHumanTyped(good, good.length)).toBeNull());
   it("rejects pasted answers", () => expect(looksHumanTyped(good, 3)).not.toBeNull());
   it("rejects keyboard mashing", () => { const t = "asdfghjkl qwrtyp zxcvbnm sdfghj kkkkkkk lkjhgf"; expect(looksHumanTyped(t, t.length)).not.toBeNull(); });
   it("rejects repeated words", () => { const t = "good good good good good good good good good"; expect(looksHumanTyped(t, t.length)).not.toBeNull(); });
+  it("rejects demands for tokens", () => { const t = "give me my tokens right now please stop wasting my time"; expect(looksHumanTyped(t, t.length)).not.toBeNull(); });
+  it("rejects short filler", () => { const t = "idk bro"; expect(looksHumanTyped(t, t.length)).not.toBeNull(); });
+});
+
+describe("premium model unlock", () => {
+  it("requires both 5 invites and 10 watched ads", () => {
+    expect(modelUnlockProgress(5, 9).unlocked).toBe(false);
+    expect(modelUnlockProgress(4, 10).unlocked).toBe(false);
+    expect(modelUnlockProgress(5, 10).unlocked).toBe(true);
+    expect(modelUnlockProgress(8, 20).unlocked).toBe(true);
+  });
+});
+
+describe("strict grader verdicts", () => {
+  it("accepts explicit JSON pass", () => expect(parseGraderVerdict('{"pass": true}').pass).toBe(true));
+  it("accepts explicit PASS line", () => expect(parseGraderVerdict("PASS").pass).toBe(true));
+  it("rejects explicit fail with a reason", () => expect(parseGraderVerdict('{"pass": false, "reason": "Off topic"}')).toEqual({ pass: false, reason: "Off topic" }));
+  it("fails closed on empty or ambiguous output", () => {
+    expect(parseGraderVerdict("").pass).toBe(false);
+    expect(parseGraderVerdict("I think this might be okay").pass).toBe(false);
+  });
+});
+
+describe("ad links", () => {
   it("parses TikTok and X links", () => {
     expect(parseAdUrl("https://www.tiktok.com/@elevenlabs/video/7502027829299645718")).toEqual({ platform: "tiktok", id: "7502027829299645718" });
     expect(parseAdUrl("https://x.com/ElevenLabs/status/2120217467100541396?s=20")).toEqual({ platform: "twitter", id: "2120217467100541396" });

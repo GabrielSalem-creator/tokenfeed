@@ -217,9 +217,9 @@ export const Route = createFileRoute("/api/internal/selftest")({
             return `${d.keys.length} keys`;
           });
 
-          await run("invite pays both accounts", async () => {
-            const r = await db<{ ok: boolean; reward: number; claim?: { error?: string } }>("selftestInvite");
-            assert(r.ok, `invite claim failed: ${r.claim?.error ?? "unknown"}`);
+          await run("referral pays both accounts only after first real ad", async () => {
+            const r = await db<{ ok: boolean; reward: number; claim?: { ok?: boolean; error?: string } }>("selftestInvite");
+            assert(r.ok, `invite claim failed: ${r.claim?.error ?? "not qualified"}`);
             return `${r.reward} tokens each`;
           });
 

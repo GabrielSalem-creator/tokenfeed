@@ -40,14 +40,14 @@ export function cleanInviteCode(code?: string | null): string | null {
 }
 
 export function googleSignInUrl(next?: string | null, invite?: string | null): string {
-  const code = cleanInviteCode(invite) ?? (typeof window !== "undefined" ? cleanInviteCode(localStorage.getItem("videotron_invite")) : null);
+  const code = cleanInviteCode(invite);
   const params = new URLSearchParams({ next: safeNext(next) });
   if (code) params.set("invite", code);
   return `/api/auth/google/start?${params.toString()}`;
 }
 
 export function discordSignInUrl(next?: string | null, invite?: string | null): string {
-  const code = cleanInviteCode(invite) ?? (typeof window !== "undefined" ? cleanInviteCode(localStorage.getItem("videotron_invite")) : null);
+  const code = cleanInviteCode(invite);
   const params = new URLSearchParams({ next: safeNext(next) });
   if (code) params.set("invite", code);
   return `/api/auth/discord/start?${params.toString()}`;

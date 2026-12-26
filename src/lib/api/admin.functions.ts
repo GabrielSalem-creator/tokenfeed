@@ -42,7 +42,7 @@ export type AdminAd = {
 
 export type AdminActivity = {
   id: string;
-  kind: "watch" | "api";
+  kind: "WATCH" | "SIGNUP" | "REFERRAL" | "BONUS" | "api" | string;
   email: string;
   detail: string;
   amount: number;
@@ -58,12 +58,13 @@ export type AdminData = {
     apiCalls: number;
     ads: number;
     vpnHits: number;
+    ownerLinkSignups?: number;
   };
-  days: { day: string; signups: number; views: number }[];
+  days: { day: string; signups: number; ownerSignups?: number; views: number }[];
   users: AdminUser[];
   activity: AdminActivity[];
   ads: AdminAd[];
-  settings: { sponsorEveryN: number; lastXSync: number };
+  settings: { sponsorEveryN: number; lastXSync: number; adRewardTokens?: number };
   hasTwitter: boolean;
 };
 
@@ -86,6 +87,56 @@ export const setUserBlocked = createServerFn({ method: "POST" })
     assertAdmin(context.isAdmin);
     await db("adminSetBlocked", { id: data.id, blocked: data.blocked });
     return { ok: true };
+  });
+
+export const setUserOwnerLink = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ id: z.string().min(1).max(120), disabled: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    await db("adminSetReferralRewardsDisabled", { id: data.id, disabled: data.disabled });
+    return { ok: true };
+  });
+
+export const setUserExcluded = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ id: z.string().min(1).max(120), excluded: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    await db("adminSetExcluded", { id: data.id, excluded: data.excluded });
+    return { ok: true };
+  });
+
+export const toggleChatUser = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ id: z.string().min(1).max(120), enabled: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    await db("adminToggleChatUser", { id: data.id, enabled: data.enabled, actor: context.userId });
+    return { ok: true };
+  });
+
+export type AdminChatMessage = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string | null;
+  text: string;
+  createdAt: string;
+  isAdmin: boolean;
+};
+
+export type AdminChatSnapshot = {
+  messages: AdminChatMessage[];
+  enabled: boolean;
+  sticky: boolean;
+};
+
+export const getChatSnapshot = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .handler(async ({ context }): Promise<AdminChatSnapshot> => {
+    assertAdmin(context.isAdmin);
+    return await db<AdminChatSnapshot>("adminChatSnapshot", {});
   });
 
 export const adjustCredits = createServerFn({ method: "POST" })
@@ -145,10 +196,10 @@ export const updateAd = createServerFn({ method: "POST" })
 
 export const saveSettings = createServerFn({ method: "POST" })
   .middleware([requireAuth])
-  .inputValidator((d) => z.object({ sponsorEveryN: z.number().int().min(1).max(50) }).parse(d))
+  .inputValidator((d) => z.object({ sponsorEveryN: z.number().int().min(1).max(50), adRewardTokens: z.number().int().min(0).max(1_000_000).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     assertAdmin(context.isAdmin);
-    await db("adminSaveSettings", { sponsorEveryN: data.sponsorEveryN });
+    await db("adminSaveSettings", { sponsorEveryN: data.sponsorEveryN, adRewardTokens: data.adRewardTokens });
     return { ok: true };
   });
 

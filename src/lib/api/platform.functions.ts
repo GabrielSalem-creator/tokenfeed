@@ -5,7 +5,7 @@ import { cfEnv, db } from "@/lib/api/cf.server";
 import { sha256 } from "@/lib/hash";
 const auth = () => import("./auth.server");
 const net = () => import("./network.server");
-import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, INVITED_BONUS_TOKENS, MIN_WATCH_SECONDS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped, parseGraderVerdict } from "@/lib/rules";
 
 const deviceSchema = z.object({ deviceId: z.string().min(8).max(400) });
 const signalSchema = z.object({
@@ -62,15 +62,39 @@ export const startWatch = createServerFn({ method: "POST" })
   });
 
 const ERR: Record<string, string> = { TOO_FAST: `You need to watch for at least ${MIN_WATCH_SECONDS} seconds.`, ALREADY_CLAIMED: "Already claimed.", ALREADY_CREDITED: "You already earned tokens for this ad.", BLOCKED: "Your account is blocked from earning.", DAILY_LIMIT: "Daily limit reached. Come back tomorrow!", SESSION_NOT_FOUND: "Watch session expired. Reload the ad.", BAD_NONCE: "Watch proof was invalid. Reload the ad.", EXPIRED: "This watch session expired. Reload the ad.", REPLAY: "Watch progress arrived out of order. Reload the ad.", AUTOMATION: "We couldn't verify a real browser session." };
-const VERDICT_RULES = "You judge whether a viewer genuinely watched a short tech product ad and wrote a real sentence about it. Reply with exactly one line: PASS, or FAIL: <short friendly reason for the viewer>. FAIL when: gibberish, keyboard mashing, random words, lorem ipsum, copied instructions, filler with no content, or clearly unrelated to the ad. PASS when it mentions anything plausible about the product, brand, feature, visuals or message, even with typos or another language.";
-function parseVerdict(out: string): string | null { const m = String(out ?? "").trim().match(/\b(PASS|FAIL)\b[:\s-]*(.*)/i); if (!m) return null; if (m[1]!.toUpperCase() === "PASS") return null; return (m[2] ?? "").replace(/[*_`]/g, "").trim().slice(0, 180) || "Your answer doesn't seem to be about this ad."; }
+const VERDICT_RULES = `You are a strict judge for a watch-to-earn reward. A viewer watched a short tech ad and wrote a sentence to prove it.
+Pass ONLY if the answer is a genuine, specific, on-topic sentence (10+ words) describing something concrete about THIS ad's product, brand, feature, visuals, or message.
+Fail if it is too short, generic filler ("nice video", "idk"), a demand about tokens/credits/money/payment, meta-commentary about the app or earning, copied instructions, gibberish, insults or profanity, or anything that could have been written without watching the ad.
+Return ONLY JSON: {"pass": true|false, "reason": "short friendly reason when false"}`;
 async function aiCheck(adInfo: string, answer: string): Promise<string | null> {
-  const env = cfEnv(); const user = `Ad: ${adInfo}\nViewer wrote: ${answer}`;
+  // Fails closed: if no grader responds, the watch is NOT paid.
+  const env = cfEnv();
+  const user = `Ad metadata: ${adInfo}\nViewer wrote: ${answer}`;
   if (env.LOVABLE_API_KEY) {
-    try { const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.LOVABLE_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "google/gemini-3.1-flash-lite", messages: [{ role: "system", content: VERDICT_RULES }, { role: "user", content: user }] }) }); if (r.ok) { const j = (await r.json()) as any; return parseVerdict(String(j.choices?.[0]?.message?.content ?? "PASS")); } } catch {}
+    try {
+      const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "google/gemini-3.1-flash-lite", temperature: 0, messages: [{ role: "system", content: VERDICT_RULES }, { role: "user", content: user }] }),
+      });
+      if (r.ok) {
+        const j = (await r.json()) as any;
+        const verdict = parseGraderVerdict(String(j.choices?.[0]?.message?.content ?? ""));
+        if (verdict.pass) return null;
+        return verdict.reason ?? "Write a real, on-topic sentence about this ad.";
+      }
+    } catch { /* try fallback grader */ }
   }
-  try { const { opencodeChat } = await import("./opencode.server"); const r = await opencodeChat("opencode/hy4-flash-free", `${VERDICT_RULES}\n\n${user}\n\nAnswer:`, { timeoutMs: 30_000, retry: false }); if (r.ok) return parseVerdict(r.text); } catch {}
-  return null;
+  try {
+    const { opencodeChat } = await import("./opencode.server");
+    const r = await opencodeChat("opencode/hy4-flash-free", `${VERDICT_RULES}\n\n${user}\n\nVerdict:`, { timeoutMs: 30_000, retry: false });
+    if (r.ok) {
+      const verdict = parseGraderVerdict(r.text);
+      if (verdict.pass) return null;
+      return verdict.reason ?? "Write a real, on-topic sentence about this ad.";
+    }
+  } catch { /* fail closed below */ }
+  return "We couldn't verify your answer right now. Try again in a moment.";
 }
 
 export const heartbeatWatch = createServerFn({ method: "POST" })
@@ -96,11 +120,14 @@ export const claimReward = createServerFn({ method: "POST" })
     if (!info) return { ok: false as const, error: ERR["SESSION_NOT_FOUND"] };
     const why = await aiCheck(`${info.company ?? "Tech brand"}: ${info.description ?? ""}`, data.text);
     if (why) return { ok: false as const, error: why };
-    const r = await db<{ ok: boolean; total?: number; reward?: number; error?: string }>("claim", {
-      userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, text: data.text.trim(), reward: REWARD_TOKENS_PER_AD, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
+    const settings = await db<{ adRewardTokens?: number }>("settings").catch(() => null);
+    const reward = settings && Number(settings.adRewardTokens) > 0 ? Math.floor(Number(settings.adRewardTokens)) : REWARD_TOKENS_PER_AD;
+    const r = await db<{ ok: boolean; total?: number; reward?: number; referralPaid?: number; error?: string }>("claim", {
+      userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, text: data.text.trim(),
+      reward, referralReward: INVITED_BONUS_TOKENS, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
     });
     if (!r.ok) return { ok: false as const, error: ERR[r.error ?? ""] ?? "Could not award tokens." };
-    return { ok: true as const, total: Number(r.total), reward: Number(r.reward ?? REWARD_TOKENS_PER_AD) };
+    return { ok: true as const, total: Number(r.total), reward: Number(r.reward ?? reward) };
   });
 
 export const getDashboard = createServerFn({ method: "GET" })

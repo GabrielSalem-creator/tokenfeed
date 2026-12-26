@@ -8,6 +8,7 @@ import {
   sharedCookieDomain,
   signValue,
   verifyValue,
+  resolveRefCode,
 } from "@/lib/api/auth.server";
 import { lookupIp } from "@/lib/api/network.server";
 import { sha256 } from "@/lib/hash";
@@ -46,9 +47,10 @@ function safeReturnOrigin(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function fail(origin: string, reason: string, next: string, invite?: string | null) {
+function fail(origin: string, reason: string, next: string, invite?: string | null, noBonus = false) {
   const params = new URLSearchParams({ error: reason, next });
   if (invite) params.set("invite", invite);
+  if (noBonus) params.set("no_bonus", "1");
   const domainAttr = sharedCookieDomain(origin) ? " Domain=videotron.dev;" : "";
   const headers = new Headers({
     location: `${origin}/auth?${params.toString()}`,
@@ -68,16 +70,22 @@ export const Route = createFileRoute("/api/auth/google/callback")({
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
         const oauthError = url.searchParams.get("error");
+        let noBonus = false;
 
         if (oauthError) return fail(origin, oauthError, "/watch");
         if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return fail(origin, "google_not_configured", "/watch");
         if (!code || !state) return fail(origin, "missing_code", "/watch");
 
-        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; origin?: string | null }>(state);
+        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; noBonus?: boolean; origin?: string | null }>(state);
         const nonce = parseCookies(request.headers.get("cookie"))[OAUTH_COOKIE];
-        const rawInvite = String(decoded?.invite ?? "").trim().toUpperCase();
-        const invite = /^[A-Z0-9-]{4,32}$/.test(rawInvite) ? rawInvite : null;
-        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch", invite);
+        const locked = await resolveRefCode(request);
+        const invite = locked.locked ? locked.code : (decoded?.invite ?? null);
+        noBonus = !!decoded?.noBonus;
+        if (invite && !locked.locked) {
+          const info = await db<{ disabled: boolean } | null>("inviteInfo", { code: invite }).catch(() => null);
+          noBonus = !!info?.disabled;
+        }
+        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch", invite, noBonus);
         const landingOrigin = safeReturnOrigin(decoded?.origin, origin);
         const next = safeNext(decoded.next);
 
@@ -98,27 +106,27 @@ export const Route = createFileRoute("/api/auth/google/callback")({
           const j = (await r.json()) as { id_token?: string; access_token?: string; error?: string; error_description?: string };
           if (!r.ok || !j?.id_token) {
             console.error("google token exchange failed", r.status, j);
-            return fail(landingOrigin, "token_exchange_failed", next, invite);
+            return fail(landingOrigin, "token_exchange_failed", next, invite, noBonus);
           }
           tokens = j;
         } catch (e) {
           console.error("google token exchange error", e);
-          return fail(landingOrigin, "google_unreachable", next, invite);
+          return fail(landingOrigin, "google_unreachable", next, invite, noBonus);
         }
 
         const claims = decodeJwt(tokens.id_token!);
-        if (!claims) return fail(landingOrigin, "bad_id_token", next, invite);
+        if (!claims) return fail(landingOrigin, "bad_id_token", next, invite, noBonus);
         const aud = String(claims.aud ?? "");
         const iss = String(claims.iss ?? "");
         const exp = Number(claims.exp ?? 0);
         const email = String(claims.email ?? "").toLowerCase();
         const sub = String(claims.sub ?? "");
         const emailVerified = claims.email_verified === true || claims.email_verified === "true";
-        if (String(aud ?? "") !== env.GOOGLE_CLIENT_ID) return fail(landingOrigin, "audience_mismatch", next, invite);
-        if (!["https://accounts.google.com", "accounts.google.com"].includes(iss)) return fail(landingOrigin, "bad_issuer", next, invite);
-        if (exp * 1000 < Date.now()) return fail(landingOrigin, "expired_token", next, invite);
-        if (!email || !sub) return fail(landingOrigin, "no_email", next, invite);
-        if (!emailVerified) return fail(landingOrigin, "email_not_verified", next, invite);
+        if (String(aud ?? "") !== env.GOOGLE_CLIENT_ID) return fail(landingOrigin, "audience_mismatch", next, invite, noBonus);
+        if (!["https://accounts.google.com", "accounts.google.com"].includes(iss)) return fail(landingOrigin, "bad_issuer", next, invite, noBonus);
+        if (exp * 1000 < Date.now()) return fail(landingOrigin, "expired_token", next, invite, noBonus);
+        if (!email || !sub) return fail(landingOrigin, "no_email", next, invite, noBonus);
+        if (!emailVerified) return fail(landingOrigin, "email_not_verified", next, invite, noBonus);
 
         const meta = await requestMeta(request);
         const info = await lookupIp(meta.ip);
@@ -148,7 +156,7 @@ export const Route = createFileRoute("/api/auth/google/callback")({
               ua: meta.ua,
             },
           });
-          if (!result?.user?.id) return fail(landingOrigin, "account_error", next, invite);
+          if (!result?.user?.id) return fail(landingOrigin, "account_error", next, invite, noBonus);
           const token = await signValue({ uid: result.user.id }, 60 * 60 * 24 * 30);
           const cookieDomain = sharedCookieDomain(landingOrigin);
           const domainAttr = cookieDomain ? ` Domain=${cookieDomain};` : "";
@@ -158,7 +166,7 @@ export const Route = createFileRoute("/api/auth/google/callback")({
           return new Response(null, { status: 302, headers });
         } catch (e) {
           console.error("sign-in failed", e);
-          return fail(landingOrigin, "database_error", next, invite);
+          return fail(landingOrigin, "database_error", next, invite, noBonus);
         }
       },
     },

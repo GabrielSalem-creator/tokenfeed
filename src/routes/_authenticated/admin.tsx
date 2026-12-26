@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, adjustTokens, saveSettings } from "@/lib/api/admin.functions";
+import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
 import { formatUsd, tokensFromUsd } from "@/lib/money";
+import { postChatMessage, setChatPopup } from "@/lib/api/chat.functions";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { RefreshCw, Plus, Users, Eye, Coins, Activity, ShieldAlert, Film, Search, MapPin, ExternalLink, Bot } from "lucide-react";
+import { RefreshCw, Plus, Users, Eye, Coins, Activity, ShieldAlert, Film, Search, MapPin, ExternalLink, Bot, MessageSquare } from "lucide-react";
 
 type AdminData = Awaited<ReturnType<typeof getAdminData>>;
 const adminQuery = (fn: () => Promise<AdminData>) => queryOptions({ queryKey: ["admin"], queryFn: () => fn() });
@@ -55,7 +56,7 @@ function Admin() {
   const { data } = useSuspenseQuery(adminQuery(fn));
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin"] });
-  const max = Math.max(1, ...data.days.map((d) => Math.max(d.signups, d.views)));
+  const max = Math.max(1, ...data.days.map((d) => Math.max(d.signups, d.ownerSignups ?? 0, d.views)));
 
   return (
     <div className="min-h-screen">
@@ -70,8 +71,8 @@ function Admin() {
         </div>
         <Tabs defaultValue="overview">
           <TabsList className="h-auto flex-wrap rounded-[4px] border border-border bg-card p-1">
-            {["overview", "users", "activity", "ads", "sponsored", "settings"].map((t) => (
-              <TabsTrigger key={t} value={t} className="rounded-[3px] font-mono text-[10px] uppercase tracking-[0.16em] data-[state=active]:bg-foreground data-[state=active]:text-card data-[state=active]:shadow-none">{t}</TabsTrigger>
+            {["overview", "users", "activity", "ads", "sponsored", "liveChat", "settings"].map((t) => (
+              <TabsTrigger key={t} value={t} className="rounded-[3px] font-mono text-[10px] uppercase tracking-[0.16em] data-[state=active]:bg-foreground data-[state=active]:text-card data-[state=active]:shadow-none">{t === "liveChat" ? "Live chat" : t}</TabsTrigger>
             ))}
           </TabsList>
 
@@ -84,17 +85,19 @@ function Admin() {
               <Stat icon={Film} label="Active videos" value={data.stats.ads} />
               <Stat icon={ShieldAlert} label="Blocked users" value={data.stats.blocked} />
               <Stat icon={ShieldAlert} label="VPN hits" value={data.stats.vpnHits} />
+              <Stat icon={RefreshCw} label="Signups via owner link" value={data.stats.ownerLinkSignups ?? 0} />
               <Stat icon={RefreshCw} label="Last X sync" value={data.settings.lastXSync ? ago(new Date(data.settings.lastXSync).toISOString()) : "never"} />
             </div>
             <div className="panel p-6 shadow-card">
               <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Last 14 days</h2>
-                <div className="flex gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-primary" />Signups</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-hot" />Ads watched</span></div>
+                <div className="flex flex-wrap gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-primary" />Signups</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-signal" />Owner link</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-[4px] bg-hot" />Ads watched</span></div>
               </div>
               <div className="mt-6 flex h-40 items-end gap-1.5">
                 {data.days.map((d) => (
-                  <div key={d.day} className="flex flex-1 flex-col items-center gap-1" title={`${d.day}: ${d.signups} signups, ${d.views} views`}>
+                  <div key={d.day} className="flex flex-1 flex-col items-center gap-1" title={`${d.day}: ${d.signups} signups, ${d.ownerSignups ?? 0} via owner link, ${d.views} views`}>
                     <div className="flex h-32 w-full items-end gap-0.5">
                       <div className="flex-1 rounded-t bg-primary" style={{ height: `${(d.signups / max) * 100}%` }} />
+                      <div className="flex-1 rounded-t bg-signal" style={{ height: `${((d.ownerSignups ?? 0) / max) * 100}%` }} />
                       <div className="flex-1 rounded-t bg-hot" style={{ height: `${(d.views / max) * 100}%` }} />
                     </div>
                     <span className="font-mono text-[9px] text-muted-foreground">{d.day.slice(8)}</span>
@@ -108,6 +111,7 @@ function Admin() {
           <TabsContent value="activity" className="mt-6"><ActivityTab data={data} /></TabsContent>
           <TabsContent value="ads" className="mt-6"><AdsTab data={data} refresh={refresh} sponsored={false} /></TabsContent>
           <TabsContent value="sponsored" className="mt-6"><AdsTab data={data} refresh={refresh} sponsored /></TabsContent>
+          <TabsContent value="liveChat" className="mt-6"><LiveChat /></TabsContent>
           <TabsContent value="settings" className="mt-6"><SettingsTab data={data} refresh={refresh} /></TabsContent>
         </Tabs>
       </main>
@@ -119,6 +123,9 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const blockFn = useServerFn(setUserBlocked);
+  const ownerLinkFn = useServerFn(setUserOwnerLink);
+  const excludeFn = useServerFn(setUserExcluded);
+  const chatFn = useServerFn(toggleChatUser);
   const creditFn = useServerFn(adjustTokens);
   const [delta, setDelta] = useState("5");
   const list = useMemo(() => data.users.filter((u) => !q || `${u.email} ${u.display_name} ${u.devices.map((d: any) => `${d.ip} ${d.city} ${d.country}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [q, data.users]);
@@ -163,7 +170,22 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
               <div className="rounded-[4px] bg-secondary p-3"><div className="font-mono text-lg">{u.activeKeys}</div><div className="text-xs text-muted-foreground">keys</div></div>
             </div>
             <p className="mt-2 text-center text-xs text-muted-foreground">Invite earnings: <span className="font-mono text-primary">{formatUsd(Number((u as any).invitedEarned ?? 0))}</span></p>
+            {(u as any).referred_by && <p className="mt-1 text-center font-mono text-[10px] text-muted-foreground">First-touch referrer: {(u as any).referred_by}{(u as any).owner_link_signup ? " · owner link" : ""}</p>}
             {u.block_reason && <p className="mt-4 rounded-[4px] bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
+            <div className="mt-6 space-y-2 border-y border-border py-4">
+              <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+                <span>Enable live chat <span className="block text-xs text-muted-foreground">Show the chat popup for this user only.</span></span>
+                <Switch checked={!!(u as any).chat_enabled} onCheckedChange={async (v) => { await chatFn({ data: { id: u.id, enabled: v } }); toast.success("Saved"); refresh(); }} />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+                <span>No bonus on their invite link <span className="block text-xs text-muted-foreground">Signups via their link get $0 and earn no referral rewards.</span></span>
+                <Switch checked={!!(u as any).referral_rewards_disabled} onCheckedChange={async (v) => { await ownerLinkFn({ data: { id: u.id, disabled: v } }); toast.success("Saved"); refresh(); }} />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+                <span>Exclude from stats <span className="block text-xs text-muted-foreground">Hide test and throwaway accounts from charts and totals.</span></span>
+                <Switch checked={!!(u as any).excluded_from_stats} onCheckedChange={async (v) => { await excludeFn({ data: { id: u.id, excluded: v } }); toast.success("Saved"); refresh(); }} />
+              </label>
+            </div>
             <div className="mt-6 flex flex-wrap gap-2">
               <Input value={delta} onChange={(e) => setDelta(e.target.value)} className="w-28" inputMode="decimal" aria-label="Dollar adjustment" />
               <Button variant="glass" size="sm" onClick={async () => { await creditFn({ data: { id: u.id, delta: tokensFromUsd(Number(delta) || 0) } }); toast.success("Balance updated"); refresh(); }}>Add / remove $</Button>
@@ -207,7 +229,7 @@ function ActivityTab({ data }: { data: AdminData }) {
       {data.activity.map((a) => (
         <div key={a.id} className="flex items-start justify-between gap-4 p-4 text-sm">
           <div className="min-w-0">
-            <div className="flex items-center gap-2"><span className={`rounded-[4px] px-2 py-0.5 font-mono text-[10px] uppercase ${a.kind === "watch" ? "bg-primary/15 text-primary" : "bg-hot/15 text-hot"}`}>{a.kind}</span><span className="truncate font-medium">{a.email}</span></div>
+            <div className="flex items-center gap-2"><span className={`rounded-[4px] px-2 py-0.5 font-mono text-[10px] uppercase ${a.kind === "WATCH" ? "bg-primary/15 text-primary" : a.kind === "api" ? "bg-hot/15 text-hot" : "bg-secondary text-foreground"}`}>{a.kind}</span><span className="truncate font-medium">{a.email}</span></div>
             <p className="mt-1 break-words text-muted-foreground">{a.detail}</p>
           </div>
           <div className="shrink-0 text-right"><div className="font-mono tabular">{a.amount > 0 ? "+" : ""}{formatUsd(a.amount)}</div><div className="text-xs text-muted-foreground">{ago(a.at)}</div></div>
@@ -288,20 +310,99 @@ function AdsTab({ data, refresh, sponsored }: { data: AdminData; refresh: () => 
   );
 }
 
+function LiveChat() {
+  const snapFn = useServerFn(getChatSnapshot);
+  const sendFn = useServerFn(postChatMessage);
+  const popupFn = useServerFn(setChatPopup);
+  const [messages, setMessages] = useState<Awaited<ReturnType<typeof getChatSnapshot>>["messages"]>([]);
+  const [input, setInput] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [sticky, setSticky] = useState(false);
+
+  const load = async () => {
+    const r = await snapFn();
+    setMessages(r.messages ?? []);
+    setEnabled(!!r.enabled);
+    setSticky(!!r.sticky);
+  };
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 4000);
+    return () => clearInterval(t);
+  }, []);
+
+  const send = async () => {
+    if (!input.trim()) return;
+    const r = await sendFn({ data: { text: input } });
+    if (r.ok) { setInput(""); await load(); }
+    else toast.error(r.error ?? "Could not send");
+  };
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[1fr_260px]">
+      <section className="panel flex h-[540px] flex-col shadow-card">
+        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+          <MessageSquare className="h-4 w-4 text-primary" />
+          <h2 className="text-lg font-bold">Shared chat room</h2>
+          <span className="ml-auto font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{messages.length} messages</span>
+        </div>
+        <div className="flex-1 space-y-3 overflow-y-auto p-5">
+          {messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Enable chat on a user to let them join.</p>}
+          {messages.map((m) => (
+            <div key={m.id} className={`rounded-[4px] border p-3 text-sm ${m.isAdmin ? "ml-8 border-primary/40 bg-primary/10" : "mr-8 bg-secondary/50"}`}>
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">{m.name}{m.isAdmin ? " · Admin" : ""}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">{ago(m.createdAt)}</span>
+              </div>
+              {m.email && !m.isAdmin && <p className="font-mono text-[10px] text-muted-foreground">{m.email}</p>}
+              <p className="mt-1 whitespace-pre-wrap break-words">{m.text}</p>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2 border-t border-border p-4">
+          <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Reply as admin…" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send(); } }} />
+          <Button variant="hero" onClick={() => void send()} disabled={!input.trim()}>Send</Button>
+        </div>
+      </section>
+      <section className="panel h-fit p-5 shadow-card">
+        <h2 className="text-lg font-bold">Popup controls</h2>
+        <p className="mt-1 text-sm text-muted-foreground">The popup appears only for users enabled individually in their drawer under Users.</p>
+        <div className="mt-5 space-y-3 border-t border-border pt-4">
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
+            <span>Global kill switch</span>
+            <Switch checked={enabled} onCheckedChange={async (v) => { setEnabled(v); await popupFn({ data: { enabled: v } }); }} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
+            <span>Open popup automatically</span>
+            <Switch checked={sticky} onCheckedChange={async (v) => { setSticky(v); await popupFn({ data: { sticky: v } }); }} />
+          </label>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function SettingsTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const saveFn = useServerFn(saveSettings);
   const [n, setN] = useState(data.settings.sponsorEveryN);
+  const [payout, setPayout] = useState(formatUsd(data.settings.adRewardTokens ?? 20000).replace("$", ""));
   return (
-    <section className="max-w-xl panel p-6 shadow-card">
-      <h2 className="text-xl font-bold">Sponsored ad frequency</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Show one sponsored video after every N regular videos.</p>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {SPONSOR_EVERY_OPTIONS.map((o) => (
-          <button key={o} onClick={() => setN(o)} className={`rounded-[4px] px-4 py-2 font-mono text-sm transition ${n === o ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>every {o}</button>
-        ))}
-        <Input type="number" min={1} max={50} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} className="w-20 rounded-[4px]" />
-      </div>
-      <Button variant="hero" className="mt-6" onClick={async () => { await saveFn({ data: { sponsorEveryN: n } }); toast.success("Saved"); refresh(); }}>Save</Button>
-    </section>
+    <div className="max-w-xl space-y-6">
+      <section className="panel p-6 shadow-card">
+        <h2 className="text-xl font-bold">Sponsored ad frequency</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Show one sponsored video after every N regular videos.</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          {SPONSOR_EVERY_OPTIONS.map((o) => (
+            <button key={o} onClick={() => setN(o)} className={`rounded-[4px] px-4 py-2 font-mono text-sm transition ${n === o ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}>every {o}</button>
+          ))}
+          <Input type="number" min={1} max={50} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} className="w-20 rounded-[4px]" />
+        </div>
+        <h2 className="mt-8 text-xl font-bold">Ad payout</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Dollars paid for each verified ad. Keep below sponsor revenue per view.</p>
+        <label className="mt-4 flex items-center gap-3 text-sm">$<Input type="number" min={0} max={50} step="0.05" value={payout} onChange={(e) => setPayout(e.target.value)} className="w-28 rounded-[4px]" /></label>
+        <Button variant="hero" className="mt-6" onClick={async () => { await saveFn({ data: { sponsorEveryN: n, adRewardTokens: tokensFromUsd(Number(payout) || 0) } }); toast.success("Saved"); refresh(); }}>Save</Button>
+      </section>
+    </div>
   );
 }

@@ -2,9 +2,24 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.middleware";
 import { cfEnv, db } from "@/lib/api/cf.server";
-import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel } from "@/lib/rules";
+import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 
 const Msg = z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1).max(12000) });
+
+export type ChatMessageRow = {
+  id: string;
+  userId: string;
+  name: string;
+  text: string;
+  createdAt: string;
+  isAdmin: boolean;
+};
+
+export type ChatMessagesResult = {
+  messages: ChatMessageRow[];
+  enabled: boolean;
+  sticky: boolean;
+};
 
 export const chatCompletion = createServerFn({ method: "POST" })
   .middleware([requireAuth])
@@ -12,6 +27,18 @@ export const chatCompletion = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const modelId = resolveModelId(data.model) ?? "big-pickle";
     const model = MODELS[modelId];
+    if ("locked" in model && model.locked) {
+      const progress = await db<{ invitedCount: number; adsWatched: number }>("modelUnlock", { userId: context.userId });
+      const gate = modelUnlockProgress(progress?.invitedCount, progress?.adsWatched);
+      if (!gate.unlocked) {
+        return {
+          ok: false as const,
+          error: `Unlock ${model.label} after ${PREMIUM_UNLOCK_INVITES} invites and ${PREMIUM_UNLOCK_ADS} watched ads (${gate.invites}/${PREMIUM_UNLOCK_INVITES} invites, ${gate.ads}/${PREMIUM_UNLOCK_ADS} ads).`,
+          locked: true,
+          ...gate,
+        };
+      }
+    }
     const freshCredits = async (): Promise<number> => {
       const me = await db<{ user?: { credits: number } } | null>("me", { userId: context.userId }).catch(() => null);
       return Number(me?.user?.credits ?? context.user?.credits ?? 0);
@@ -100,4 +127,37 @@ export const chatCompletion = createServerFn({ method: "POST" })
       await refund();
       return { ok: false as const, error: "Model provider error.", remainingTokens: await freshCredits() };
     }
+  });
+
+export const getChatMessages = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .handler(async ({ context }) => {
+    return await db<ChatMessagesResult>("chatMessages", { userId: context.userId });
+  });
+
+export const postChatMessage = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ text: z.string().min(1).max(600) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const text = String(data.text ?? "").trim();
+    if (!text) return { ok: false as const, error: "EMPTY_MESSAGE" };
+    const r = await db<{ ok: boolean; error?: string; id?: string; createdAt?: string }>(
+      "sendChatMessage",
+      { userId: context.userId, text },
+    );
+    if (!r.ok) return { ok: false as const, error: r.error ?? "Could not send message." };
+    return { ok: true as const, id: r.id, createdAt: r.createdAt };
+  });
+
+export const setChatPopup = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ enabled: z.boolean().optional(), sticky: z.boolean().optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (!context.isAdmin) throw new Error("Forbidden");
+    const r = await db<{ ok: boolean; error?: string; enabled?: boolean; sticky?: boolean }>(
+      "adminSetChatPopup",
+      { enabled: data.enabled, sticky: data.sticky, actor: context.userId },
+    );
+    if (!r.ok) return { ok: false as const, error: r.error ?? "Could not update chat settings." };
+    return { ok: true as const, enabled: r.enabled, sticky: r.sticky };
   });

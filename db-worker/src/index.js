@@ -76,7 +76,7 @@ export class Ledger extends DurableObject {
       `CREATE INDEX IF NOT EXISTS ws_user ON watch_sessions(user_id, ad_id)`,
       `CREATE TABLE IF NOT EXISTS credit_log (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, ad_id TEXT, credits INTEGER NOT NULL,
-        response_text TEXT, created_at TEXT
+        response_text TEXT, kind TEXT NOT NULL DEFAULT '', created_at TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS cl_user ON credit_log(user_id, created_at)`,
       `CREATE TABLE IF NOT EXISTS api_usage (
@@ -114,9 +114,15 @@ export class Ledger extends DurableObject {
       )`,
       `CREATE TABLE IF NOT EXISTS referrals (
         id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, invited_id TEXT NOT NULL,
-        reward_tokens INTEGER NOT NULL DEFAULT 0, created_at TEXT
+        reward_tokens INTEGER NOT NULL DEFAULT 0, payout_tokens INTEGER NOT NULL DEFAULT 0,
+        qualified_at TEXT, owner_link INTEGER NOT NULL DEFAULT 0, created_at TEXT
       )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS ref_invited ON referrals(invited_id)`,
+      `CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, sender_name TEXT, text TEXT NOT NULL,
+        created_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS cm_created ON chat_messages(created_at)`,
     ];
     for (const s of stmts) this.run(s);
 
@@ -132,6 +138,15 @@ export class Ledger extends DurableObject {
       ["users", "discord_username", "discord_username TEXT"],
       ["users", "joined_guild", "joined_guild INTEGER NOT NULL DEFAULT 0"],
       ["users", "last_login_at", "last_login_at TEXT"],
+      ["users", "referred_by", "referred_by TEXT"],
+      ["users", "owner_link_signup", "owner_link_signup INTEGER NOT NULL DEFAULT 0"],
+      ["users", "referral_rewards_disabled", "referral_rewards_disabled INTEGER NOT NULL DEFAULT 0"],
+      ["users", "excluded_from_stats", "excluded_from_stats INTEGER NOT NULL DEFAULT 0"],
+      ["users", "chat_enabled", "chat_enabled INTEGER NOT NULL DEFAULT 0"],
+      ["credit_log", "kind", "kind TEXT NOT NULL DEFAULT ''"],
+      ["referrals", "payout_tokens", "payout_tokens INTEGER NOT NULL DEFAULT 0"],
+      ["referrals", "qualified_at", "qualified_at TEXT"],
+      ["referrals", "owner_link", "owner_link INTEGER NOT NULL DEFAULT 0"],
       ["watch_sessions", "nonce", "nonce TEXT"],
       ["watch_sessions", "beats", "beats INTEGER NOT NULL DEFAULT 0"],
       ["watch_sessions", "watched_ms", "watched_ms INTEGER NOT NULL DEFAULT 0"],
@@ -158,6 +173,12 @@ export class Ledger extends DurableObject {
     this.run(`CREATE UNIQUE INDEX IF NOT EXISTS au_request ON api_usage(key_id, request_id) WHERE request_id IS NOT NULL`);
     this.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_invite_code ON users(invite_code) WHERE invite_code IS NOT NULL`);
     this.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_discord_id ON users(discord_id) WHERE discord_id IS NOT NULL`);
+    this.run(`CREATE INDEX IF NOT EXISTS users_referred_by ON users(referred_by)`);
+    // Owner account never earns referral rewards from their own link.
+    this.run(`UPDATE users SET referral_rewards_disabled = 1 WHERE lower(email) = 'gsal4066@gmail.com'`);
+    // Selftest / synthetic accounts and zero-activity blocked test accounts
+    // never appear in stats. Real blocked users with history remain visible.
+    this.run(`UPDATE users SET excluded_from_stats = 1 WHERE test_account = 1 OR lower(email) LIKE '%selftest%' OR lower(email) LIKE '%@tokenfeed.local%' OR (blocked = 1 AND ads_watched = 0 AND credits = 0)`);
     this.run(
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('sponsor_every_n','3',?)`,
       nowIso(),
@@ -166,6 +187,12 @@ export class Ledger extends DurableObject {
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('last_x_sync','0',?)`,
       nowIso(),
     );
+    // $2.00 per verified ad (20,000 tokens). Upgrade the old conservative default.
+    this.run(
+      `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ad_reward_tokens','20000',?)`,
+      nowIso(),
+    );
+    this.run(`UPDATE app_settings SET value = '20000' WHERE key = 'ad_reward_tokens' AND value = '2500'`);
     const defaults = [
       ["agent_enabled", "1"],
       ["agent_cadence_minutes", "15"],
@@ -237,10 +264,27 @@ export class Ledger extends DurableObject {
       discord_id: u.discord_id ?? null,
       discord_username: u.discord_username ?? null,
       joined_guild: !!u.joined_guild,
+      referred_by: u.referred_by ?? null,
+      owner_link_signup: !!u.owner_link_signup,
+      referral_rewards_disabled: !!u.referral_rewards_disabled,
+      excluded_from_stats: !!u.excluded_from_stats,
+      chat_enabled: !!u.chat_enabled,
       last_login_at: u.last_login_at ?? null,
       created_at: u.created_at,
       last_seen_at: u.last_seen_at,
     };
+  }
+  /** Uppercase label for every ledger credit row; legacy rows inferred from ad_id. */
+  creditKind(c) {
+    if (c.kind) return String(c.kind).toUpperCase();
+    if (c.ad_id === "signup_bonus") return "SIGNUP";
+    if (c.ad_id === "invite_bonus" || c.ad_id === "referral") return "REFERRAL";
+    return c.session_id ? "WATCH" : "BONUS";
+  }
+  inviteInfo(p) {
+    const code = String(p?.code ?? "").trim().toUpperCase();
+    const inviter = code ? this.one(`SELECT id, display_name, referral_rewards_disabled FROM users WHERE invite_code = ?`, code) : null;
+    return { exists: !!inviter, disabled: !!(inviter?.referral_rewards_disabled) };
   }
   isAdmin(email) {
     const list = String(this.env.ADMIN_EMAILS ?? "gsal4066@gmail.com")
@@ -274,6 +318,11 @@ export class Ledger extends DurableObject {
     return this.userById(userId)?.invite_code ?? fallback;
   }
 
+  /**
+   * First-touch invite attribution. No money moves here: both $2.50 referral
+   * rewards are paid by qualifyReferral() only after the invited user links
+   * Discord and completes one genuinely graded ad watch.
+   */
   claimInvite(p) {
     return this.tx(() => {
       const user = this.userById(p.userId);
@@ -285,7 +334,7 @@ export class Ledger extends DurableObject {
       if (!inviter) return { ok: false, error: "INVALID_CODE" };
       if (inviter.id === user.id) return { ok: false, error: "SELF_INVITE" };
       if (user.test_account || inviter.test_account) return { ok: false, error: "TEST_ACCOUNT" };
-      // Abuse guard: don't reward if same device/ip already linked.
+      // Abuse guard: don't attribute if same device/ip already linked.
       const shared = this.one(
         `SELECT 1 AS ok FROM fingerprints a JOIN fingerprints b
          WHERE a.user_id = ? AND b.user_id = ?
@@ -298,25 +347,60 @@ export class Ledger extends DurableObject {
         return { ok: false, error: "NOT_ELIGIBLE" };
       }
       const existing = this.one(`SELECT id FROM referrals WHERE invited_id = ?`, user.id);
-      if (existing) return { ok: true, already: true };
-      const reward = Math.max(0, Math.min(1_000_000, Number(p.rewardTokens ?? 25000)));
+      if (existing) {
+        this.run(`UPDATE users SET invited_by = ?, referred_by = ?, invite_claimed_at = ? WHERE id = ? AND invited_by IS NULL`,
+          inviter.id, inviter.id, nowIso(), user.id);
+        return { ok: true, already: true };
+      }
+      const ownerLink = !!inviter.referral_rewards_disabled;
       const now = nowIso();
       this.run(
-        `INSERT OR IGNORE INTO referrals (id, inviter_id, invited_id, reward_tokens, created_at) VALUES (?,?,?,?,?)`,
-        rid("ref"), inviter.id, user.id, reward, now,
+        `INSERT OR IGNORE INTO referrals (id, inviter_id, invited_id, reward_tokens, payout_tokens, owner_link, created_at) VALUES (?,?,?,?,0,?,?)`,
+        rid("ref"), inviter.id, user.id, Math.max(0, Math.min(1_000_000, Number(p.rewardTokens ?? 25000))), bit(ownerLink), now,
       );
       const inserted = this.one(`SELECT id FROM referrals WHERE invited_id = ?`, user.id);
       if (!inserted) return { ok: true, already: true };
-      this.run(`UPDATE users SET invited_by = ?, invite_claimed_at = ? WHERE id = ?`, inviter.id, now, user.id);
-      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, user.id);
-      this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, inviter.id);
-      this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
-        rid("cred"), user.id, "invite_bonus", reward, now);
-      this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
-        rid("cred"), inviter.id, "invite_bonus", reward, now);
-      this.logEvent({ kind: "invite_claimed", detail: `inviter=${inviter.id} invited=${user.id} reward=${reward}` });
-      return { ok: true, reward };
+      this.run(`UPDATE users SET invited_by = ?, referred_by = ?, invite_claimed_at = ?, owner_link_signup = ? WHERE id = ?`,
+        inviter.id, inviter.id, now, bit(ownerLink), user.id);
+      this.logEvent({ kind: "invite_attributed", detail: `inviter=${inviter.id} invited=${user.id} owner_link=${bit(ownerLink)}` });
+      return { ok: true, reward: 0, ownerLink };
     });
+  }
+
+  /**
+   * Called inside claim()'s transaction once a real ad watch has been credited.
+   * Pays both sides of a referral only when all anti-abuse gates pass.
+   * Never trusts client-supplied referral codes or flags.
+   */
+  qualifyReferral(p) {
+    const u = this.userById(p.userId);
+    if (!u || !u.invited_by || u.test_account || u.blocked || !u.discord_id) return 0;
+    const ref = this.one(`SELECT * FROM referrals WHERE invited_id = ? AND qualified_at IS NULL`, u.id);
+    if (!ref) return 0;
+    const inviter = this.userById(ref.inviter_id);
+    if (!inviter || inviter.test_account || inviter.blocked || !inviter.discord_id || inviter.referral_rewards_disabled) return 0;
+    const shared = this.one(
+      `SELECT 1 AS ok FROM fingerprints a JOIN fingerprints b
+       WHERE a.user_id = ? AND b.user_id = ?
+         AND ((a.device_hash IS NOT NULL AND a.device_hash = b.device_hash)
+           OR (a.ip_hash IS NOT NULL AND a.ip_hash = b.ip_hash)) LIMIT 1`,
+      u.id, inviter.id,
+    );
+    if (shared) return 0;
+    const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 25000)));
+    if (!reward) return 0;
+    const now = nowIso();
+    this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, u.id);
+    this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, inviter.id);
+    for (const uid of [u.id, inviter.id]) {
+      this.run(
+        `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,'REFERRAL',NULL,0,?)`,
+        rid("cred"), uid, "referral", reward, now,
+      );
+    }
+    this.run(`UPDATE referrals SET qualified_at = ?, payout_tokens = ? WHERE id = ?`, now, reward * 2, ref.id);
+    this.logEvent({ kind: "referral_qualified", detail: `inviter=${inviter.id} invited=${u.id} reward=${reward} each` });
+    return reward * 2;
   }
 
   /**
@@ -476,10 +560,30 @@ export class Ledger extends DurableObject {
         if (provider === "google" && !user.google_sub) this.run(`UPDATE users SET google_sub = ? WHERE id = ?`, identity, user.id);
       } else {
         const id = rid("u");
-        const signupBonus = Math.max(0, Math.min(1_000_000, Number(p.signupBonusTokens ?? 0)));
+        const now = nowIso();
+        const code = String(p.inviteCode ?? "").trim().toUpperCase();
+        const inviter = code && /^[A-Z0-9-]{4,32}$/.test(code)
+          ? this.one(`SELECT * FROM users WHERE invite_code = ?`, code)
+          : null;
+        const dev = String(p.fp?.deviceHash ?? "");
+        const ip = String(p.fp?.ipHash ?? "");
+        const sharedInviter = inviter && !inviter.test_account && (dev || ip)
+          ? this.one(
+              `SELECT 1 AS ok FROM fingerprints WHERE user_id = ?
+                AND ((? <> '' AND device_hash = ?) OR (? <> '' AND ip_hash = ?)) LIMIT 1`,
+              inviter.id, dev, dev, ip, ip,
+            )
+          : null;
+        const attributable = !!(inviter && inviter.id !== id && !inviter.test_account && !sharedInviter);
+        // Server-authoritative owner-link check: no signup, invitee or inviter
+        // bonus when the first-touch inviter has referral rewards disabled.
+        const ownerLink = attributable && !!inviter.referral_rewards_disabled;
+        const signupBonus = ownerLink ? 0 : Math.max(0, Math.min(1_000_000, Number(p.signupBonusTokens ?? 0)));
+        const isOwner = email === "gsal4066@gmail.com";
+        const excluded = /selftest|@tokenfeed\.local/i.test(email) || !!p.testAccount;
         this.run(
-          `INSERT INTO users (id, google_sub, discord_id, discord_username, joined_guild, email, display_name, avatar_url, credits, ads_watched, blocked, country, created_at, last_seen_at, last_login_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO users (id, google_sub, discord_id, discord_username, joined_guild, email, display_name, avatar_url, credits, ads_watched, blocked, country, referred_by, invited_by, invite_claimed_at, owner_link_signup, referral_rewards_disabled, excluded_from_stats, created_at, last_seen_at, last_login_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           id,
           provider === "discord" ? null : identity,
           provider === "discord" ? identity : null,
@@ -488,13 +592,25 @@ export class Ledger extends DurableObject {
           email,
           p.name ?? email.split("@")[0],
           p.picture ?? null,
-          signupBonus, 0, 0, p.country ?? null, nowIso(), nowIso(), nowIso(),
+          signupBonus, 0, 0, p.country ?? null,
+          attributable ? inviter.id : null,
+          attributable ? inviter.id : null,
+          attributable ? now : null,
+          bit(ownerLink), bit(isOwner), bit(excluded),
+          now, now, now,
         );
         user = this.userById(id);
         created = true;
         if (signupBonus > 0) {
-          this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,NULL,0,?)`,
-            rid("cred"), id, "signup_bonus", signupBonus, nowIso());
+          this.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,'SIGNUP',NULL,0,?)`,
+            rid("cred"), id, "signup_bonus", signupBonus, now);
+        }
+        if (attributable) {
+          this.run(
+            `INSERT OR IGNORE INTO referrals (id, inviter_id, invited_id, reward_tokens, payout_tokens, owner_link, created_at) VALUES (?,?,?,?,0,?,?)`,
+            rid("ref"), inviter.id, id, Math.max(0, Math.min(1_000_000, Number(p.inviteRewardTokens ?? 25000))), bit(ownerLink), now,
+          );
+          if (ownerLink) this.logEvent({ kind: "owner_link_signup", detail: `inviter=${inviter.id} invited=${id}` });
         }
       }
     }
@@ -525,10 +641,17 @@ export class Ledger extends DurableObject {
     }
     this.ensureInviteCode(user.id);
     const fp = this.recordFingerprint(user.id, p.fp ?? {});
-    // Claim invite only on a fresh account, when not blocked/vpn and not same device.
-    if (created && p.inviteCode && !fp.blocked && !fp.vpn) {
-      inviteClaimed = this.claimInvite({ userId: user.id, code: p.inviteCode, rewardTokens: p.inviteRewardTokens });
+    // Blocked or VPN signups cannot be attributed or earn anything.
+    if (created && (fp.blocked || fp.vpn)) {
+      const sb = Number(this.one(`SELECT COALESCE(SUM(credits),0) AS n FROM credit_log WHERE user_id = ? AND kind = 'SIGNUP'`, user.id)?.n ?? 0);
+      if (sb > 0) {
+        this.run(`DELETE FROM credit_log WHERE user_id = ? AND kind = 'SIGNUP'`, user.id);
+        this.run(`UPDATE users SET credits = MAX(0, credits - ?) WHERE id = ?`, sb, user.id);
+      }
+      this.run(`DELETE FROM referrals WHERE invited_id = ?`, user.id);
+      this.run(`UPDATE users SET referred_by = NULL, invited_by = NULL, invite_claimed_at = NULL, owner_link_signup = 0 WHERE id = ?`, user.id);
     }
+    if (created && user.owner_link_signup) inviteClaimed = { ok: true, reward: 0, ownerLink: true };
     const fresh = this.userById(user.id);
     return {
       ok: true,
@@ -576,7 +699,7 @@ export class Ledger extends DurableObject {
     const sponsored = this.q(
       `SELECT id, platform, embed_id, company, description, video_url, click_url, sponsored, max_views_per_user
        FROM ads WHERE active = 1 AND sponsored = 1
-         AND (SELECT COUNT(*) FROM credit_log c WHERE c.user_id = ? AND c.ad_id = ads.id) < max_views_per_user
+         AND (SELECT COUNT(*) FROM credit_log c WHERE c.user_id = ? AND c.ad_id = ads.id AND (c.kind = 'WATCH' OR (c.kind = '' AND c.session_id IS NOT NULL))) < max_views_per_user
          ${twitterOnly ? "AND platform <> 'tiktok'" : ""}
        LIMIT 200`,
       userId,
@@ -649,7 +772,7 @@ export class Ledger extends DurableObject {
     const ad = this.one(`SELECT id, active, max_views_per_user, sponsored FROM ads WHERE id = ?`, p.adId);
     if (!ad || !ad.active) return { ok: false, error: "AD_NOT_FOUND" };
     if (!ad.sponsored) {
-      const credited = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? LIMIT 1`, p.userId, ad.id);
+      const credited = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? AND (kind = 'WATCH' OR (kind = '' AND session_id IS NOT NULL)) LIMIT 1`, p.userId, ad.id);
       if (credited) return { ok: false, error: "ALREADY_CREDITED" };
     }
     const rl = this.rate({ bucket: `watch:${p.userId}`, limit: 20, windowMs: 60_000 });
@@ -755,27 +878,29 @@ export class Ledger extends DurableObject {
       }
       const ad = this.one(`SELECT id, sponsored FROM ads WHERE id = ?`, s.ad_id);
       if (ad && !ad.sponsored) {
-        const already = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? LIMIT 1`, p.userId, ad.id);
+        const already = this.one(`SELECT id FROM credit_log WHERE user_id = ? AND ad_id = ? AND (kind = 'WATCH' OR (kind = '' AND session_id IS NOT NULL)) LIMIT 1`, p.userId, ad.id);
         if (already) return { ok: false, error: "ALREADY_CREDITED" };
       }
+      // Only real watched ads count toward the daily cap (never bonuses).
       const claimedToday = this.one(
-        `SELECT COUNT(*) AS n FROM credit_log WHERE user_id = ? AND created_at >= ?`,
+        `SELECT COUNT(*) AS n FROM credit_log WHERE user_id = ? AND created_at >= ? AND (kind = 'WATCH' OR (kind = '' AND session_id IS NOT NULL))`,
         p.userId,
         today(),
       );
       if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 50)) return { ok: false, error: "DAILY_LIMIT" };
-      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 50_000)));
+      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 20_000)));
       this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
         `UPDATE users SET credits = credits + ?, ads_watched = ads_watched + 1, last_seen_at = ? WHERE id = ?`,
         reward, nowIso(), p.userId,
       );
       this.run(
-        `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, session_id, watched_ms, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+        `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,?,'WATCH',?,?,?)`,
         rid("cl"), p.userId, s.ad_id, reward, p.text ?? null, s.id, Math.floor(watched), nowIso(),
       );
+      const referralPaid = this.qualifyReferral({ userId: p.userId, reward: p.referralReward ?? 25_000 });
       const fresh = this.userById(p.userId);
-      return { ok: true, total: Number(fresh.credits), reward, adsWatched: Number(fresh.ads_watched) };
+      return { ok: true, total: Number(fresh.credits), reward, adsWatched: Number(fresh.ads_watched), referralPaid };
     });
   }
 
@@ -815,12 +940,12 @@ export class Ledger extends DurableObject {
       userId,
     );
     const earnings = this.q(
-      `SELECT c.id, c.credits, c.created_at, a.company FROM credit_log c LEFT JOIN ads a ON a.id = c.ad_id
+      `SELECT c.id, c.credits, c.created_at, c.kind, c.ad_id, a.company FROM credit_log c LEFT JOIN ads a ON a.id = c.ad_id
        WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 10`,
       userId,
-    );
+    ).map((c) => ({ ...c, label: this.creditKind(c) }));
     const invited = this.q(
-      `SELECT r.created_at, r.reward_tokens, u.display_name, u.email
+      `SELECT r.created_at, r.reward_tokens, r.payout_tokens, r.qualified_at, r.owner_link, u.display_name, u.email
        FROM referrals r LEFT JOIN users u ON u.id = r.invited_id
        WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 20`,
       userId,
@@ -830,11 +955,13 @@ export class Ledger extends DurableObject {
       invite: {
         code: fresh?.invite_code ?? null,
         invitedCount: invited.length,
-        earnedTokens: invited.reduce((a, r) => a + Number(r.reward_tokens ?? 0), 0),
+        earnedTokens: invited.reduce((a, r) => a + Number(r.payout_tokens ?? 0), 0),
         invited: invited.map((r) => ({
           name: r.display_name || (String(r.email ?? "").split("@")[0] || "User"),
           created_at: r.created_at,
-          reward_tokens: Number(r.reward_tokens ?? 0),
+          reward_tokens: Number(r.payout_tokens ?? 0),
+          qualified: !!r.qualified_at,
+          owner_link: !!r.owner_link,
         })),
       },
       keys: keys.map((k) => ({ ...k, revoked: !!k.revoked, tokens_used: Number(k.credits_used) })),
@@ -982,13 +1109,16 @@ export class Ledger extends DurableObject {
   }
 
   adminData() {
+    const isStatUser = (u) => u && !u.test_account && !u.excluded_from_stats;
     const users = this.q(`SELECT * FROM users ORDER BY created_at DESC LIMIT 1000`);
+    const statUsers = users.filter(isStatUser);
+    const statIds = new Set(statUsers.map((u) => u.id));
     const fps = this.q(`SELECT * FROM fingerprints ORDER BY last_seen DESC LIMIT 5000`);
-    const credits = this.q(`SELECT * FROM credit_log ORDER BY created_at DESC LIMIT 300`);
-    const usage = this.q(`SELECT * FROM api_usage ORDER BY created_at DESC LIMIT 300`);
+    const credits = this.q(`SELECT * FROM credit_log ORDER BY created_at DESC LIMIT 400`);
+    const usage = this.q(`SELECT * FROM api_usage ORDER BY created_at DESC LIMIT 400`);
     const ads = this.q(`SELECT * FROM ads ORDER BY created_at DESC LIMIT 2000`);
     const keys = this.q(`SELECT user_id, revoked FROM api_keys`);
-    const refs = this.q(`SELECT inviter_id, COUNT(*) AS n, COALESCE(SUM(reward_tokens),0) AS tokens FROM referrals GROUP BY inviter_id`);
+    const refs = this.q(`SELECT inviter_id, COUNT(*) AS n, COALESCE(SUM(payout_tokens),0) AS tokens FROM referrals GROUP BY inviter_id`);
     const refByInviter = new Map(refs.map((r) => [r.inviter_id, { count: Number(r.n ?? 0), tokens: Number(r.tokens ?? 0) }]));
     const devices = new Map();
     for (const f of fps) {
@@ -1003,26 +1133,32 @@ export class Ledger extends DurableObject {
     const days = [];
     for (let i = 13; i >= 0; i--) {
       const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
-      days.push({ day: d, signups: 0, views: 0 });
+      days.push({ day: d, signups: 0, ownerSignups: 0, views: 0 });
     }
     const dayIdx = new Map(days.map((d, i) => [d.day, i]));
-    for (const u of users) {
+    for (const u of statUsers) {
       const i = dayIdx.get(String(u.created_at).slice(0, 10));
-      if (i !== undefined) days[i].signups++;
+      if (i !== undefined) {
+        days[i].signups++;
+        if (u.owner_link_signup) days[i].ownerSignups++;
+      }
     }
     for (const c of credits) {
+      if (!statIds.has(c.user_id)) continue;
       const i = dayIdx.get(String(c.created_at).slice(0, 10));
-      if (i !== undefined) days[i].views++;
+      if (i !== undefined && this.creditKind(c) === "WATCH") days[i].views++;
     }
+    const statCredits = credits.filter((c) => statIds.has(c.user_id));
     return {
       stats: {
-        users: users.length,
-        blocked: users.filter((u) => u.blocked).length,
-        creditsOutstanding: users.reduce((a, u) => a + Number(u.credits), 0),
-        adsWatched: users.reduce((a, u) => a + Number(u.ads_watched), 0),
-        apiCalls: usage.filter((u) => !Number(u.refunded)).length,
+        users: statUsers.length,
+        blocked: statUsers.filter((u) => u.blocked).length,
+        creditsOutstanding: statUsers.reduce((a, u) => a + Number(u.credits), 0),
+        adsWatched: statUsers.reduce((a, u) => a + Number(u.ads_watched), 0),
+        apiCalls: usage.filter((u) => !Number(u.refunded) && statIds.has(u.user_id)).length,
         ads: ads.filter((a) => a.active).length,
-        vpnHits: fps.filter((f) => f.is_vpn).length,
+        vpnHits: fps.filter((f) => f.is_vpn && statIds.has(f.user_id)).length,
+        ownerLinkSignups: statUsers.filter((u) => u.owner_link_signup).length,
       },
       days,
       users: users.map((u) => ({
@@ -1033,15 +1169,21 @@ export class Ledger extends DurableObject {
         invitedEarned: (refByInviter.get(u.id) ?? { tokens: 0 }).tokens,
       })),
       activity: [
-        ...credits.map((c) => ({
-          id: c.id,
-          kind: "watch",
-          email: emailOf.get(c.user_id) ?? c.user_id,
-          detail: `${adOf.get(c.ad_id) ?? "Ad"} — "${String(c.response_text ?? "").slice(0, 120)}"`,
-          amount: Number(c.credits),
-          at: c.created_at,
-        })),
-        ...usage.filter((u) => !Number(u.refunded)).map((u) => ({
+        ...statCredits.map((c) => {
+          const kind = this.creditKind(c);
+          return {
+            id: c.id,
+            kind,
+            email: emailOf.get(c.user_id) ?? c.user_id,
+            detail: kind === "SIGNUP" ? "Signup bonus"
+              : kind === "REFERRAL" ? "Referral bonus"
+              : kind === "WATCH" ? `${adOf.get(c.ad_id) ?? "Ad"} — "${String(c.response_text ?? "").slice(0, 120)}"`
+              : String(c.ad_id ?? "Bonus"),
+            amount: Number(c.credits),
+            at: c.created_at,
+          };
+        }),
+        ...usage.filter((u) => !Number(u.refunded) && statIds.has(u.user_id)).map((u) => ({
           id: u.id,
           kind: "api",
           email: emailOf.get(u.user_id) ?? u.user_id,
@@ -1062,6 +1204,7 @@ export class Ledger extends DurableObject {
       settings: {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "20000"))) || 20000,
       },
     };
   }
@@ -1093,6 +1236,104 @@ export class Ledger extends DurableObject {
     return { ok: true };
   }
 
+  adminSetReferralRewardsDisabled(p) {
+    this.run(`UPDATE users SET referral_rewards_disabled = ? WHERE id = ?`, bit(p.disabled), p.id);
+    this.audit(p.actor, "user.owner_link", { id: p.id, disabled: !!p.disabled });
+    return { ok: true };
+  }
+
+  adminSetExcluded(p) {
+    this.run(`UPDATE users SET excluded_from_stats = ? WHERE id = ?`, bit(p.excluded), p.id);
+    this.audit(p.actor, "user.excluded", { id: p.id, excluded: !!p.excluded });
+    return { ok: true };
+  }
+
+  /** Public live chat: users and admin share one room. */
+  chatMessages(p) {
+    const enabled = this.setting("chat_popup_enabled", "0") === "1";
+    const sticky = this.setting("chat_popup_sticky", "0") === "1";
+    const u = p?.userId ? this.userById(p.userId) : null;
+    const allowed = !!u && (!!u.chat_enabled || this.isAdmin(String(u.email ?? "")));
+    if (!enabled || !allowed) return { messages: [], enabled, sticky };
+    const since = p?.since && /^\d{4}-\d{2}-\d{2}T/.test(String(p.since)) ? String(p.since) : null;
+    const rows = since
+      ? this.q(
+          `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
+           FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
+           WHERE m.created_at > ? ORDER BY m.created_at ASC LIMIT 200`,
+          since,
+        )
+      : this.q(
+          `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
+           FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
+           ORDER BY m.created_at DESC LIMIT 100`,
+        ).reverse();
+    return {
+      messages: rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        name: r.sender_name || "User",
+        text: r.text,
+        createdAt: r.created_at,
+        isAdmin: this.isAdmin(String(r.email ?? "")),
+      })),
+      enabled,
+      sticky,
+    };
+  }
+
+  sendChatMessage(p) {
+    const u = this.userById(p.userId);
+    if (!u) return { ok: false, error: "NO_USER" };
+    if (u.blocked) return { ok: false, error: "BLOCKED" };
+    if (!u.chat_enabled && !this.isAdmin(String(u.email ?? ""))) return { ok: false, error: "CHAT_DISABLED" };
+    const text = String(p.text ?? "").trim().slice(0, 600);
+    if (!text) return { ok: false, error: "EMPTY_MESSAGE" };
+    const rl = this.rate({ bucket: `chat:${p.userId}`, limit: 12, windowMs: 60_000 });
+    if (!rl.ok) return { ok: false, error: "RATE_LIMIT" };
+    const now = nowIso();
+    const id = rid("cm");
+    this.run(
+      `INSERT INTO chat_messages (id, user_id, sender_name, text, created_at) VALUES (?,?,?,?,?)`,
+      id, u.id, u.display_name || String(u.email ?? "").split("@")[0] || "User", text, now,
+    );
+    return { ok: true, id, createdAt: now };
+  }
+
+  adminSetChatPopup(p) {
+    if (p.enabled !== undefined) this.setSetting("chat_popup_enabled", p.enabled ? "1" : "0");
+    if (p.sticky !== undefined) this.setSetting("chat_popup_sticky", p.sticky ? "1" : "0");
+    this.audit(p.actor ?? "admin", "chat.popup", { enabled: p.enabled, sticky: p.sticky });
+    return { ok: true, enabled: this.setting("chat_popup_enabled", "0") === "1", sticky: this.setting("chat_popup_sticky", "0") === "1" };
+  }
+
+  adminToggleChatUser(p) {
+    this.run(`UPDATE users SET chat_enabled = ? WHERE id = ?`, bit(p.enabled), p.id);
+    this.audit(p.actor ?? "admin", "chat.user", { id: p.id, enabled: !!p.enabled });
+    return { ok: true, enabled: !!p.enabled };
+  }
+
+  adminChatSnapshot() {
+    const rows = this.q(
+      `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
+       FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
+       ORDER BY m.created_at DESC LIMIT 200`,
+    ).reverse();
+    return {
+      messages: rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        name: r.sender_name || String(r.email ?? "").split("@")[0] || "User",
+        email: r.email ?? null,
+        text: r.text,
+        createdAt: r.created_at,
+        isAdmin: this.isAdmin(String(r.email ?? "")),
+      })),
+      enabled: this.setting("chat_popup_enabled", "0") === "1",
+      sticky: this.setting("chat_popup_sticky", "0") === "1",
+    };
+  }
+
   adminAddAd(p) {
     const platform = p.platform;
     const embed = String(p.embed_id);
@@ -1122,6 +1363,10 @@ export class Ledger extends DurableObject {
 
   adminSaveSettings(p) {
     if (p.sponsorEveryN !== undefined) this.setSetting("sponsor_every_n", p.sponsorEveryN);
+    if (p.adRewardTokens !== undefined) {
+      const n = Math.max(0, Math.min(1_000_000, Math.floor(Number(p.adRewardTokens) || 0)));
+      this.setSetting("ad_reward_tokens", String(n));
+    }
     return { ok: true };
   }
 
@@ -1173,63 +1418,71 @@ export class Ledger extends DurableObject {
     const d7 = new Date(now - 7 * 864e5).toISOString();
     const d14 = new Date(now - 14 * 864e5).toISOString();
     const n = (sql, ...params) => Number(this.one(sql, ...params)?.n ?? 0);
-    const users = n(`SELECT COUNT(*) AS n FROM users WHERE test_account = 0`);
-    const blocked = n(`SELECT COUNT(*) AS n FROM users WHERE blocked = 1 AND test_account = 0`);
-    const signups24h = n(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND test_account = 0`, h24);
-    const activeUsers24h = n(`SELECT COUNT(*) AS n FROM users WHERE last_seen_at >= ? AND test_account = 0`, h24);
-    const sessions24h = n(`SELECT COUNT(*) AS n FROM watch_sessions WHERE started_at >= ?`, h24);
-    const claims24h = n(`SELECT COUNT(*) AS n FROM credit_log WHERE created_at >= ?`, h24);
-    const creditsEarned24h = n(`SELECT COALESCE(SUM(credits),0) AS n FROM credit_log WHERE created_at >= ?`, h24);
-    const apiCalls24h = n(`SELECT COUNT(*) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, h24);
-    const creditsSpent24h = n(`SELECT COALESCE(SUM(cost),0) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, h24);
-    const apiCalls7d = n(`SELECT COUNT(*) AS n FROM api_usage WHERE created_at >= ? AND refunded = 0`, d7);
+    const statWhere = `test_account = 0 AND excluded_from_stats = 0`;
+    const statJoin = `su.test_account = 0 AND su.excluded_from_stats = 0`;
+    const creditJoin = `credit_log c JOIN users su ON su.id = c.user_id AND ${statJoin}`;
+    const usageJoin = `api_usage u JOIN users su ON su.id = u.user_id AND ${statJoin}`;
+    const users = n(`SELECT COUNT(*) AS n FROM users WHERE ${statWhere}`);
+    const blocked = n(`SELECT COUNT(*) AS n FROM users WHERE blocked = 1 AND ${statWhere}`);
+    const signups24h = n(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND ${statWhere}`, h24);
+    const ownerSignups24h = n(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND owner_link_signup = 1 AND ${statWhere}`, h24);
+    const activeUsers24h = n(`SELECT COUNT(*) AS n FROM users WHERE last_seen_at >= ? AND ${statWhere}`, h24);
+    const sessions24h = n(`SELECT COUNT(*) AS n FROM watch_sessions s JOIN users su ON su.id = s.user_id AND su.test_account = 0 AND su.excluded_from_stats = 0 WHERE s.started_at >= ?`, h24);
+    const claims24h = n(`SELECT COUNT(*) AS n FROM ${creditJoin} WHERE c.created_at >= ? AND c.kind = 'WATCH'`, h24);
+    const creditsEarned24h = n(`SELECT COALESCE(SUM(c.credits),0) AS n FROM ${creditJoin} WHERE c.created_at >= ? AND c.kind = 'WATCH'`, h24);
+    const apiCalls24h = n(`SELECT COUNT(*) AS n FROM ${usageJoin} WHERE u.created_at >= ? AND u.refunded = 0`, h24);
+    const creditsSpent24h = n(`SELECT COALESCE(SUM(u.cost),0) AS n FROM ${usageJoin} WHERE u.created_at >= ? AND u.refunded = 0`, h24);
+    const apiCalls7d = n(`SELECT COUNT(*) AS n FROM ${usageJoin} WHERE u.created_at >= ? AND u.refunded = 0`, d7);
     const errors24h = n(
       `SELECT COUNT(*) AS n FROM system_events WHERE created_at >= ? AND kind IN ('api_error','provider_error','agent_error','selftest_error')`,
       h24,
     );
     const automation24h = n(`SELECT COUNT(*) AS n FROM system_events WHERE created_at >= ? AND kind = 'automation'`, h24);
-    const vpnUsers = n(`SELECT COUNT(*) AS n FROM users WHERE is_vpn = 1 AND test_account = 0`);
-    const activeKeys = n(`SELECT COUNT(*) AS n FROM api_keys WHERE revoked = 0`);
+    const vpnUsers = n(`SELECT COUNT(*) AS n FROM users WHERE is_vpn = 1 AND ${statWhere}`);
+    const activeKeys = n(`SELECT COUNT(*) AS n FROM api_keys k JOIN users su ON su.id = k.user_id WHERE k.revoked = 0 AND ${statJoin}`);
     const activeAds = n(`SELECT COUNT(*) AS n FROM ads WHERE active = 1`);
     const weakClaims = n(
       `SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND (watched_ms < required_ms - 750 OR beats < 10)`,
     );
     const fastClaims = n(`SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND watched_ms < 60000`);
     const duplicateDevices = n(
-      `SELECT COUNT(*) AS n FROM (SELECT device_hash FROM fingerprints WHERE device_hash IS NOT NULL GROUP BY device_hash HAVING COUNT(DISTINCT user_id) > 1)`,
+      `SELECT COUNT(*) AS n FROM (SELECT f.device_hash FROM fingerprints f JOIN users su ON su.id = f.user_id WHERE f.device_hash IS NOT NULL AND ${statJoin} GROUP BY f.device_hash HAVING COUNT(DISTINCT f.user_id) > 1)`,
     );
     const duplicateIps = n(
-      `SELECT COUNT(*) AS n FROM (SELECT ip_hash FROM fingerprints WHERE ip_hash IS NOT NULL GROUP BY ip_hash HAVING COUNT(DISTINCT user_id) > 1)`,
+      `SELECT COUNT(*) AS n FROM (SELECT f.ip_hash FROM fingerprints f JOIN users su ON su.id = f.user_id WHERE f.ip_hash IS NOT NULL AND ${statJoin} GROUP BY f.ip_hash HAVING COUNT(DISTINCT f.user_id) > 1)`,
     );
     const topModels = this.q(
-      `SELECT model, COUNT(*) AS calls, COALESCE(SUM(cost),0) AS cost
-       FROM api_usage WHERE created_at >= ? AND refunded = 0
-       GROUP BY model ORDER BY calls DESC LIMIT 8`,
+      `SELECT u.model, COUNT(*) AS calls, COALESCE(SUM(u.cost),0) AS cost
+       FROM ${usageJoin} WHERE u.created_at >= ? AND u.refunded = 0
+       GROUP BY u.model ORDER BY calls DESC LIMIT 8`,
       d7,
     ).map((r) => ({ model: r.model, calls: Number(r.calls), cost: Number(r.cost) }));
     const topAds = this.q(
-      `SELECT a.company, COUNT(c.id) AS views FROM credit_log c LEFT JOIN ads a ON a.id = c.ad_id
-       WHERE c.created_at >= ? GROUP BY c.ad_id ORDER BY views DESC LIMIT 8`,
+      `SELECT a.company, COUNT(c.id) AS views FROM ${creditJoin} LEFT JOIN ads a ON a.id = c.ad_id
+       WHERE c.created_at >= ? AND c.kind = 'WATCH' GROUP BY c.ad_id ORDER BY views DESC LIMIT 8`,
       d7,
     ).map((r) => ({ company: r.company ?? "Unknown", views: Number(r.views) }));
     const stalledAds = this.q(
       `SELECT company, impressions FROM ads WHERE active = 1 AND impressions > 0
-         AND id NOT IN (SELECT ad_id FROM credit_log) ORDER BY impressions DESC LIMIT 6`,
+         AND id NOT IN (SELECT ad_id FROM credit_log WHERE kind = 'WATCH') ORDER BY impressions DESC LIMIT 6`,
     ).map((r) => ({ company: r.company, impressions: Number(r.impressions) }));
     const days = [];
     for (let i = 13; i >= 0; i--) {
-      days.push({ day: new Date(now - i * 864e5).toISOString().slice(0, 10), signups: 0, views: 0, calls: 0, spent: 0 });
+      days.push({ day: new Date(now - i * 864e5).toISOString().slice(0, 10), signups: 0, ownerSignups: 0, views: 0, calls: 0, spent: 0 });
     }
     const dayIdx = new Map(days.map((d, i) => [d.day, i]));
-    for (const u of this.q(`SELECT created_at FROM users WHERE created_at >= ? AND test_account = 0`, d14)) {
+    for (const u of this.q(`SELECT created_at, owner_link_signup FROM users WHERE created_at >= ? AND ${statWhere}`, d14)) {
       const i = dayIdx.get(String(u.created_at).slice(0, 10));
-      if (i !== undefined) days[i].signups++;
+      if (i !== undefined) {
+        days[i].signups++;
+        if (u.owner_link_signup) days[i].ownerSignups++;
+      }
     }
-    for (const c of this.q(`SELECT created_at FROM credit_log WHERE created_at >= ?`, d14)) {
+    for (const c of this.q(`SELECT c.created_at FROM ${creditJoin} WHERE c.created_at >= ? AND c.kind = 'WATCH'`, d14)) {
       const i = dayIdx.get(String(c.created_at).slice(0, 10));
       if (i !== undefined) days[i].views++;
     }
-    for (const u of this.q(`SELECT created_at, cost FROM api_usage WHERE created_at >= ? AND refunded = 0`, d14)) {
+    for (const u of this.q(`SELECT u.created_at, u.cost FROM ${usageJoin} WHERE u.created_at >= ? AND u.refunded = 0`, d14)) {
       const i = dayIdx.get(String(u.created_at).slice(0, 10));
       if (i !== undefined) {
         days[i].calls++;
@@ -1248,12 +1501,13 @@ export class Ledger extends DurableObject {
         vpnUsers,
         activeKeys,
         activeAds,
-        creditsOutstanding: n(`SELECT COALESCE(SUM(credits),0) AS n FROM users WHERE test_account = 0`),
-        adsWatched: n(`SELECT COALESCE(SUM(ads_watched),0) AS n FROM users WHERE test_account = 0`),
+        creditsOutstanding: n(`SELECT COALESCE(SUM(credits),0) AS n FROM users WHERE ${statWhere}`),
+        adsWatched: n(`SELECT COALESCE(SUM(ads_watched),0) AS n FROM users WHERE ${statWhere}`),
         apiCalls7d,
       },
       last24h: {
         signups: signups24h,
+        ownerSignups: ownerSignups24h,
         watchSessions: sessions24h,
         claims: claims24h,
         completionRate: sessions24h ? Math.round((claims24h / sessions24h) * 1000) / 1000 : 0,
@@ -1433,7 +1687,7 @@ export class Ledger extends DurableObject {
     };
   }
 
-  /** Throwaway invite claim: verifies both balances move in one transaction. */
+  /** Throwaway invite claim: verifies first-touch attribution + qualified payout. */
   selftestInvite() {
     const ids = [];
     try {
@@ -1443,28 +1697,34 @@ export class Ledger extends DurableObject {
         if (!u) {
           const id = rid("u");
           this.run(
-            `INSERT INTO users (id, google_sub, email, display_name, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
-             VALUES (?,?,?,?,0,0,0,1,?,?)`,
-            id, `selftest-invite-${i}`, emails[i], "Invite selftest", nowIso(), nowIso(),
+            `INSERT INTO users (id, google_sub, discord_id, email, display_name, credits, ads_watched, blocked, test_account, created_at, last_seen_at)
+             VALUES (?,?,?,?,?,0,0,0,1,?,?)`,
+            id, `selftest-invite-${i}`, `selftest-discord-${i}`, emails[i], "Invite selftest", nowIso(), nowIso(),
           );
           u = this.userById(id);
         }
         this.run(
-          `UPDATE users SET credits = 0, invited_by = NULL, invite_claimed_at = NULL,
-           test_account = 1, blocked = 0 WHERE id = ?`,
-          u.id,
+          `UPDATE users SET credits = 0, invited_by = NULL, referred_by = NULL, invite_claimed_at = NULL,
+           owner_link_signup = 0, test_account = 1, blocked = 0, referral_rewards_disabled = 0,
+           discord_id = ? WHERE id = ?`,
+          `selftest-invite-discord-${i}`, u.id,
         );
+        this.run(`DELETE FROM referrals WHERE inviter_id = ? OR invited_id = ?`, u.id, u.id);
+        this.run(`DELETE FROM credit_log WHERE user_id = ? AND ad_id IN ('invite_bonus','referral')`, u.id);
         ids.push(u.id);
       }
       const code = this.ensureInviteCode(ids[0]);
-      this.run(`UPDATE users SET test_account = 0 WHERE id IN (?,?)`, ids[0], ids[1]);
+      this.run(`UPDATE users SET test_account = 0, excluded_from_stats = 1 WHERE id IN (?,?)`, ids[0], ids[1]);
       const reward = 500;
       const claim = this.claimInvite({ userId: ids[1], code, rewardTokens: reward });
+      // No payout before the first real ad watch.
+      const premature = Number(this.userById(ids[1]).credits);
+      const paid = this.qualifyReferral({ userId: ids[1], reward });
       const a = Number(this.userById(ids[0]).credits);
       const b = Number(this.userById(ids[1]).credits);
-      const ref = this.one(`SELECT reward_tokens FROM referrals WHERE invited_id = ?`, ids[1]);
+      const ref = this.one(`SELECT * FROM referrals WHERE invited_id = ?`, ids[1]);
       return {
-        ok: !!claim.ok && a === reward && b === reward && Number(ref?.reward_tokens ?? 0) === reward,
+        ok: !!claim.ok && premature === 0 && a === reward && b === reward && paid === reward * 2 && !!ref?.qualified_at,
         reward,
         claim,
       };
@@ -1472,8 +1732,8 @@ export class Ledger extends DurableObject {
       if (ids.length === 2) {
         this.run(`DELETE FROM referrals WHERE inviter_id = ? OR invited_id = ?`, ids[0], ids[1]);
         for (const id of ids) {
-          this.run(`DELETE FROM credit_log WHERE user_id = ? AND ad_id = 'invite_bonus'`, id);
-          this.run(`UPDATE users SET credits = 0, invited_by = NULL, invite_claimed_at = NULL, test_account = 1 WHERE id = ?`, id);
+          this.run(`DELETE FROM credit_log WHERE user_id = ? AND ad_id IN ('invite_bonus','referral')`, id);
+          this.run(`UPDATE users SET credits = 0, invited_by = NULL, referred_by = NULL, invite_claimed_at = NULL, test_account = 1 WHERE id = ?`, id);
         }
       }
     }
@@ -1539,7 +1799,14 @@ export class Ledger extends DurableObject {
       case "refund": return this.refund(p);
       case "adminData": return this.adminData();
       case "adminSetBlocked": return this.adminSetBlocked(p);
+      case "adminSetReferralRewardsDisabled": return this.adminSetReferralRewardsDisabled(p);
+      case "adminSetExcluded": return this.adminSetExcluded(p);
       case "adminAdjustCredits": return this.adminAdjustCredits(p);
+      case "chatMessages": return this.chatMessages(p);
+      case "sendChatMessage": return this.sendChatMessage(p);
+      case "adminSetChatPopup": return this.adminSetChatPopup(p);
+      case "adminToggleChatUser": return this.adminToggleChatUser(p);
+      case "adminChatSnapshot": return this.adminChatSnapshot();
       case "adminAddAd": return this.adminAddAd(p);
       case "adminUpdateAd": return this.adminUpdateAd(p);
       case "adminSaveSettings": return this.adminSaveSettings(p);
@@ -1553,15 +1820,26 @@ export class Ledger extends DurableObject {
       case "agentDashboard": return this.agentDashboard();
       case "agentApplyInsight": return this.agentApplyInsight(p);
       case "agentAckInsight": return this.agentAckInsight(p);
+      case "modelUnlock": {
+        const u = this.userById(p.userId);
+        if (!u) return { invitedCount: 0, adsWatched: 0 };
+        const invitedCount = Number(this.one(`SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ?`, p.userId)?.n ?? 0);
+        return { invitedCount, adsWatched: Number(u.ads_watched ?? 0) };
+      }
       case "claimInvite": return this.claimInvite(p);
+      case "inviteInfo": return this.inviteInfo(p);
       case "inviteStats": {
         const u = this.userById(p.userId);
         if (!u) return null;
         this.ensureInviteCode(p.userId);
         const fresh = this.userById(p.userId);
-        const invited = this.q(`SELECT reward_tokens, created_at FROM referrals WHERE inviter_id = ? ORDER BY created_at DESC LIMIT 50`, p.userId);
-        return { code: fresh?.invite_code ?? null, invitedCount: invited.length, earnedTokens: invited.reduce((a,r)=>a+Number(r.reward_tokens??0),0) };
+        const invited = this.q(`SELECT payout_tokens, created_at FROM referrals WHERE inviter_id = ? ORDER BY created_at DESC LIMIT 50`, p.userId);
+        return { code: fresh?.invite_code ?? null, invitedCount: invited.length, earnedTokens: invited.reduce((a,r)=>a+Number(r.payout_tokens??0),0) };
       }
+      case "statsDiagnostics": return {
+        blocked: this.q(`SELECT id, email, block_reason, test_account, excluded_from_stats, created_at FROM users WHERE blocked = 1 ORDER BY created_at DESC LIMIT 50`),
+        excluded: this.q(`SELECT id, email, blocked, test_account, excluded_from_stats FROM users WHERE excluded_from_stats = 1 ORDER BY created_at DESC LIMIT 50`),
+      };
       case "selftestUser": return this.selftestUser();
       case "selftestClaimReward": return this.selftestClaimReward(p);
       case "selftestInvite": return this.selftestInvite();
@@ -1570,7 +1848,12 @@ export class Ledger extends DurableObject {
       case "settings": return {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "20000"))) || 20000,
         agent: this.agentConfig(),
+        chat: {
+          enabled: this.setting("chat_popup_enabled", "0") === "1",
+          sticky: this.setting("chat_popup_sticky", "0") === "1",
+        },
       };
       default: throw new Error(`Unknown op: ${op}`);
     }

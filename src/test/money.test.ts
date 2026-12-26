@@ -5,7 +5,7 @@ import { INVITER_BONUS_TOKENS, REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS } from 
 describe("money display", () => {
   it("shows whole dollars for whole amounts", () => {
     expect(formatUsd(SIGNUP_BONUS_TOKENS)).toBe("$1");
-    expect(formatUsd(REWARD_TOKENS_PER_AD)).toBe("$5");
+    expect(formatUsd(50_000)).toBe("$5");
   });
 
   it("shows cents for partial amounts", () => {

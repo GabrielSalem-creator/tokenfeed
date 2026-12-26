@@ -19,6 +19,7 @@ import { Route as AuthenticatedChatRouteImport } from './routes/_authenticated/c
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedWatchRouteImport } from './routes/_authenticated/watch'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiRefRouteImport } from './routes/api/ref'
 import { Route as InviteCodeRouteImport } from './routes/invite.$code'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthMeRouteImport } from './routes/api/auth/me'
@@ -79,6 +80,11 @@ const AuthenticatedWatchRoute = AuthenticatedWatchRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRefRoute = ApiRefRouteImport.update({
+  id: '/api/ref',
+  path: '/api/ref',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InviteCodeRoute = InviteCodeRouteImport.update({
@@ -153,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/watch': typeof AuthenticatedWatchRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ref': typeof ApiRefRoute
   '/invite/$code': typeof InviteCodeRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -176,6 +183,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/watch': typeof AuthenticatedWatchRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ref': typeof ApiRefRoute
   '/invite/$code': typeof InviteCodeRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -201,6 +209,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/watch': typeof AuthenticatedWatchRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ref': typeof ApiRefRoute
   '/invite/$code': typeof InviteCodeRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -226,6 +235,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/watch'
     | '/api/health'
+    | '/api/ref'
     | '/invite/$code'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -249,6 +259,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/watch'
     | '/api/health'
+    | '/api/ref'
     | '/invite/$code'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -273,6 +284,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/_authenticated/watch'
     | '/api/health'
+    | '/api/ref'
     | '/invite/$code'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -293,6 +305,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   DocsRoute: typeof DocsRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiRefRoute: typeof ApiRefRoute
   InviteCodeRoute: typeof InviteCodeRoute
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
   ApiAuthMeRoute: typeof ApiAuthMeRoute
@@ -377,6 +390,13 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ref': {
+      id: '/api/ref'
+      path: '/api/ref'
+      fullPath: '/api/ref'
+      preLoaderRoute: typeof ApiRefRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invite/$code': {
@@ -491,6 +511,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   DocsRoute: DocsRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiRefRoute: ApiRefRoute,
   InviteCodeRoute: InviteCodeRoute,
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
   ApiAuthMeRoute: ApiAuthMeRoute,

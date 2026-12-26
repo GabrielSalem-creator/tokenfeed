@@ -6,6 +6,9 @@ import {
   messagesToPrompt,
   reserveTokensForModel,
   tokenCostForModel,
+  modelUnlockProgress,
+  PREMIUM_UNLOCK_INVITES,
+  PREMIUM_UNLOCK_ADS,
 } from "@/lib/rules";
 import { formatUsd, usdFromTokens } from "@/lib/money";
 import { sha256 } from "@/lib/hash";
@@ -68,6 +71,13 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const k = await db<{ id: string; userId: string; revoked: boolean; discordId?: string | null } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
         if (!k.discordId) return fail(403, "Connect Discord to use the API", "discord_required");
+        if ("locked" in model && model.locked) {
+          const progress = await db<{ invitedCount: number; adsWatched: number }>("modelUnlock", { userId: k.userId });
+          const gate = modelUnlockProgress(progress?.invitedCount, progress?.adsWatched);
+          if (!gate.unlocked) {
+            return fail(403, `Model ${model.label} is locked. Invite at least ${PREMIUM_UNLOCK_INVITES} people and watch at least ${PREMIUM_UNLOCK_ADS} ads to unlock (${gate.invites}/${PREMIUM_UNLOCK_INVITES} invites, ${gate.ads}/${PREMIUM_UNLOCK_ADS} ads).`, "model_locked");
+          }
+        }
 
         const env = cfEnv();
         const ip = request.headers.get("cf-connecting-ip") ?? "";

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { INVITER_BONUS_TOKENS } from "@/lib/rules";
 import { Copy } from "lucide-react";
+import { ChatPopup } from "@/components/tf/ChatPopup";
 
 const dashQuery = (fn: () => ReturnType<typeof getDashboard>) => queryOptions({ queryKey: ["dashboard"], queryFn: () => fn() });
 
@@ -91,7 +92,10 @@ function Dashboard() {
               {data.earnings.length === 0 && <p className="py-4 text-muted-foreground">No rewards yet.</p>}
               {data.earnings.map((e) => (
                 <div key={e.id} className="flex justify-between gap-4 py-2.5">
-                  <span className="truncate text-muted-foreground">{e.company ?? "Ad"}</span>
+                  <span className="truncate text-muted-foreground">
+                    <span className="mr-2 font-mono text-[9px] uppercase tracking-[0.14em] text-primary/80">{(e as any).label ?? "WATCH"}</span>
+                    {(e as any).label === "SIGNUP" ? "Signup bonus" : (e as any).label === "REFERRAL" ? "Referral bonus" : (e.company ?? "Ad")}
+                  </span>
                   <span className="shrink-0 font-mono tabular text-primary">+{formatUsd((e as any).tokens ?? (e as any).credits ?? 0)}</span>
                 </div>
               ))}
@@ -105,8 +109,13 @@ function Dashboard() {
               <p className="eyebrow text-primary">Referrals</p>
               <h2 className="mt-3 font-display text-[26px] font-semibold">Invite people</h2>
               <p className="mt-2 max-w-xl text-[13px] leading-6 text-muted-foreground">
-                Share your unique link. When a new person joins from it and signs in, you both get {formatUsd(INVITER_BONUS_TOKENS)}.
+                Share your unique link. When someone joins from it, links Discord, and verifies their first ad, you both get {formatUsd(INVITER_BONUS_TOKENS)}.
               </p>
+              {p.referral_rewards_disabled && (
+                <p className="mt-3 border-l-2 border-hot bg-hot/8 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-hot">
+                  No bonus on this invite link
+                </p>
+              )}
             </div>
           </div>
 
@@ -167,22 +176,24 @@ function Dashboard() {
             </Button>
           </div>
           <p className="mt-4 text-[12px] leading-5 text-muted-foreground">
-            Your link is unique to you. Anyone who joins from it gets you both {formatUsd(INVITER_BONUS_TOKENS)}.
+            Your link is unique to you. First-touch attribution, one account per person, Discord link and one verified ad required before either side is paid.
           </p>
 
           <div className="mt-6 border-t border-border pt-5">
             <p className="eyebrow">People you invited</p>
             <div className="mt-4 divide-y border-y border-border">
-              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number }[]).length === 0 && (
+              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number; qualified?: boolean; owner_link?: boolean }[]).length === 0 && (
                 <p className="py-4 text-sm text-muted-foreground">No one yet. Post your link and you’ll see them here.</p>
               )}
-              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number }[]).map((p, i) => (
+              {(((data as any).invite?.invited ?? []) as { name: string; created_at: string; reward_tokens: number; qualified?: boolean; owner_link?: boolean }[]).map((p, i) => (
                 <div key={`${p.created_at}-${i}`} className="flex items-center justify-between gap-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm text-foreground">{p.name || "User"}</p>
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
                   </div>
-                  <span className="shrink-0 font-mono text-xs tabular text-primary">+{formatUsd(p.reward_tokens)}</span>
+                  <span className={`shrink-0 font-mono text-xs tabular ${p.qualified ? "text-primary" : "text-muted-foreground"}`}>
+                    {p.owner_link ? "No bonus" : p.qualified ? `+${formatUsd(p.reward_tokens)}` : "Pending first ad"}
+                  </span>
                 </div>
               ))}
             </div>
@@ -269,6 +280,16 @@ function Dashboard() {
             </table>
           </div>
         </section>
+        <section className="panel mt-8 p-6 md:p-8">
+          <p className="eyebrow">Live Chat</p>
+          <h2 className="mt-2 font-display text-[26px] font-semibold">Chat with users</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Admin can enable chat for specific users. The chat popup will appear only for those users.</p>
+          <div className="mt-4 flex items-center gap-2">
+            <span className="text-xs font-mono uppercase">Chat enabled: </span>
+            <span className={`font-mono text-sm ${p.chat_enabled ? "text-primary" : "text-muted-foreground"}`}>${p.chat_enabled ? "ON" : "OFF"}</span>
+          </div>
+        </section>
+        <ChatPopup chatEnabled={!!p.chat_enabled} />
       </main>
     </div>
   );

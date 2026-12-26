@@ -111,6 +111,38 @@ export function clearSessionCookie(domain?: string | null): string {
   return `${SESSION_COOKIE}=; Path=/;${domainAttr(domain)} HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 export const OAUTH_COOKIE = "tf_oauth";
+export const REF_COOKIE = "tf_ref";
+const REF_TTL = 60 * 60 * 24 * 180;
+
+export function cleanRefCode(value: unknown): string | null {
+  const code = String(value ?? "").trim().toUpperCase();
+  return /^[A-Z0-9-]{4,32}$/.test(code) ? code : null;
+}
+
+/** Signed, HttpOnly first-touch referral cookie shared across apex and www. */
+export async function refCookie(code: string, domain?: string | null, maxAge = REF_TTL): Promise<string> {
+  const token = await signValue({ code }, maxAge);
+  return `${REF_COOKIE}=${encodeURIComponent(token)}; Path=/;${domainAttr(domain)} HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+export function clearRefCookie(domain?: string | null): string {
+  return `${REF_COOKIE}=; Path=/;${domainAttr(domain)} HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+}
+
+/**
+ * First-touch wins: an already locked cookie always beats a later ?ref= or
+ * ?invite= parameter. The code itself is validated server-side against the DB.
+ */
+export async function resolveRefCode(request: Request | null | undefined, candidate?: unknown): Promise<{
+  code: string | null;
+  locked: boolean;
+  fromCookie: boolean;
+}> {
+  const cookies = parseCookies(request?.headers?.get("cookie"));
+  const claims = await verifyValue<{ code: string }>(cookies[REF_COOKIE]).catch(() => null);
+  const locked = cleanRefCode(claims?.code);
+  if (locked) return { code: locked, locked: true, fromCookie: true };
+  return { code: cleanRefCode(candidate), locked: false, fromCookie: false };
+}
 
 /** Reads + verifies the signed session cookie from the current request. */
 export async function currentSession(): Promise<Session | null> {

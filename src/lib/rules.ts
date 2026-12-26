@@ -1,11 +1,30 @@
-// Business rules for earning and spending tokens.
-export const REWARD_TOKENS_PER_AD = 50_000;
-export const SIGNUP_BONUS_TOKENS = 10_000;
-export const INVITER_BONUS_TOKENS = 25_000;
-export const INVITED_BONUS_TOKENS = 25_000;
+// Business rules for earning and spending tokens (10,000 = $1).
+// Ad payout can be configured in Admin → Settings.
+// Current: $2.00 per verified ad = 20_000 tokens.
+export const REWARD_TOKENS_PER_AD = 20_000; // $2.00
+export const SIGNUP_BONUS_TOKENS = 10_000; // $1
+export const INVITER_BONUS_TOKENS = 25_000; // $2.50
+export const INVITED_BONUS_TOKENS = 25_000; // $2.50
 export const MIN_WATCH_SECONDS = 60;
-export const MIN_RESPONSE_CHARS = 40;
+export const MIN_RESPONSE_CHARS = 60;
+export const MIN_RESPONSE_WORDS = 10;
 export const DAILY_AD_LIMIT = 50;
+
+/** Premium models unlock after inviting at least 5 people and watching at least 10 ads. */
+export const PREMIUM_UNLOCK_INVITES = 5;
+export const PREMIUM_UNLOCK_ADS = 10;
+
+export function modelUnlockProgress(invitedCount: number, adsWatched: number) {
+  const invites = Math.max(0, Math.floor(Number(invitedCount) || 0));
+  const ads = Math.max(0, Math.floor(Number(adsWatched) || 0));
+  return {
+    invites,
+    ads,
+    requiredInvites: PREMIUM_UNLOCK_INVITES,
+    requiredAds: PREMIUM_UNLOCK_ADS,
+    unlocked: invites >= PREMIUM_UNLOCK_INVITES && ads >= PREMIUM_UNLOCK_ADS,
+  };
+}
 
 export type ModelProvider = "lovable" | "opencode";
 type ModelDef = {
@@ -19,6 +38,8 @@ type ModelDef = {
   fallback?: string;
   context?: number;
   vision?: boolean;
+  /** When true, the model is locked and requires >=5 invites and >=10 ads watched to unlock. */
+  locked?: boolean;
 };
 
 // Your own OpenCode server (runs on Cloudflare). Models there are free to you.
@@ -31,6 +52,11 @@ export const MODELS = {
   "videotron-lite": { gateway: "google/gemini-3.1-flash-lite", fallback: "opencode/flint-v1.1-free", multiplier: 1, label: "Lite", desc: "Cheapest, high-volume tasks", provider: "lovable" },
   "videotron-pro": { gateway: "google/gemini-3.1-pro-preview", fallback: "opencode/big-pickle", multiplier: 10, label: "Pro", desc: "Hard reasoning and code", provider: "lovable" },
   "videotron-gpt": { gateway: "openai/gpt-6.3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6", desc: "OpenAI GPT-6.3 Astra", provider: "lovable" },
+  "videotron-opus-5.6": { gateway: "anthropic/claude-opus-5-6", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus 5.6", desc: "Anthropic Claude Opus 5.6", provider: "lovable", locked: true },
+  "videotron-claude-opus-5.6": { gateway: "anthropic/claude-opus-5-6", fallback: "opencode/big-pickle", multiplier: 12, label: "Claude Opus 5.6", desc: "Anthropic Claude Opus 5.6", provider: "lovable", locked: true },
+  "videotron-gpt-6.3-astra": { gateway: "openai/gpt-6.3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6.3 Astra", desc: "OpenAI GPT-6.3 Astra", provider: "lovable", locked: true },
+  "videotron-gemini-4-neon": { gateway: "google/gemini-4-neon", fallback: "opencode/big-pickle", multiplier: 1, label: "Gemini 4 Neon", desc: "Google Gemini 4 Neon", provider: "lovable", locked: true },
+  "videotron-carbon": { gateway: "carbon/carbon-llama-3.1", fallback: "opencode/big-pickle", multiplier: 1, label: "Carbon", desc: "Carbon AI model", provider: "lovable", locked: true },
   "videotron-opus": { gateway: "anthropic/claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus", desc: "Anthropic Claude Opus 5.5", provider: "lovable" },
   "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
   "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },
@@ -147,19 +173,44 @@ export function parseAdUrl(url: string): { platform: "tiktok" | "twitter" | "you
   return null;
 }
 
+const JUNK_SUMMARY = /(give me|send me|pay me|my (tokens|credits|money|cash|balance)|where (is|are) my|idk\b|i don'?t know|no clue|lorem ipsum|test test)/i;
+
 export function looksHumanTyped(text: string, typedChars: number) {
   const t = text.trim();
-  if (t.length < MIN_RESPONSE_CHARS) return "Write at least 40 characters.";
+  if (t.length < MIN_RESPONSE_CHARS) return `Write at least ${MIN_RESPONSE_CHARS} characters about the ad.`;
   if (typedChars < t.length * 0.6) return "Please type your answer yourself (pasting doesn't count).";
   const letters = t.toLowerCase().replace(/[^a-z\u00c0-\u024f]/g, "");
   if (new Set(letters).size < 8) return "That doesn't look like a real answer.";
   if (/(.)\1{4,}/.test(t)) return "That looks like keyboard mashing.";
   const words = t.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length < 6) return "Use at least 6 words.";
+  if (words.length < MIN_RESPONSE_WORDS) return `Use at least ${MIN_RESPONSE_WORDS} words about the ad.`;
   if (new Set(words).size < words.length * 0.5) return "Too many repeated words.";
   const vowels = (letters.match(/[aeiouy]/g) ?? []).length;
   if (letters.length > 0 && (vowels / letters.length < 0.2 || vowels / letters.length > 0.7)) return "That doesn't look like real words.";
+  if (JUNK_SUMMARY.test(t)) return "Write about the ad, not about your balance or filler.";
   return null;
+}
+
+/** Strict LLM verdict parser. Anything ambiguous fails closed (no payment). */
+export function parseGraderVerdict(raw: string): { pass: boolean; reason?: string } {
+  const text = String(raw ?? "").trim();
+  if (!text) return { pass: false, reason: "We couldn't verify your answer. Try again." };
+  const json = text.match(/\{[\s\S]*\}/);
+  if (json) {
+    try {
+      const obj = JSON.parse(json[0]) as { pass?: unknown; ok?: unknown; reason?: unknown };
+      const pass = typeof obj.pass === "boolean" ? obj.pass : typeof obj.ok === "boolean" ? obj.ok : null;
+      if (pass !== null) {
+        return pass
+          ? { pass: true }
+          : { pass: false, reason: String(obj.reason ?? "").replace(/[*_`]/g, "").trim().slice(0, 180) || "Write a real, on-topic sentence about this ad." };
+      }
+    } catch { /* fall through to line parser */ }
+  }
+  const line = text.match(/^\s*(PASS|FAIL)\b[:\s-]*(.*)/i);
+  if (!line) return { pass: false, reason: "We couldn't verify your answer. Try again." };
+  if (line[1]!.toUpperCase() === "PASS") return { pass: true };
+  return { pass: false, reason: String(line[2] ?? "").replace(/[*_`]/g, "").trim().slice(0, 180) || "Write a real, on-topic sentence about this ad." };
 }
 
 export const TECH_HASHTAGS = [

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MODELS } from "@/lib/rules";
+import { MODELS, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -25,6 +25,8 @@ export const Route = createFileRoute("/api/public/v1/models")({
           pricing: { unit: "usd", multiplier: m.multiplier, note: "Billed against your dollar balance. cost_usd and remaining_usd are returned with every call." },
           description: m.desc,
           provider: m.provider,
+          locked: "locked" in m ? !!m.locked : false,
+          unlock: "locked" in m && m.locked ? { invites: PREMIUM_UNLOCK_INVITES, adsWatched: PREMIUM_UNLOCK_ADS } : null,
           capabilities: { vision: "vision" in m ? !!m.vision : false, chat: true },
           ...("fallback" in m && m.fallback ? { fallback: m.fallback } : {}),
         }));

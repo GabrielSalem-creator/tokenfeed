@@ -12,7 +12,7 @@ import { updateProfile } from "@/lib/api/platform.functions";
 const SURVEY_KEY = "videotron_survey";
 
 export const Route = createFileRoute("/auth")({
-  validateSearch: z.object({ next: z.string().optional(), error: z.string().optional(), invite: z.string().optional() }),
+  validateSearch: z.object({ next: z.string().optional(), error: z.string().optional(), invite: z.string().optional(), no_bonus: z.string().optional() }),
   head: () => ({
     meta: [
       { title: "Sign in — Videotron" },
@@ -48,8 +48,8 @@ const ERRORS: Record<string, string> = {
 };
 
 function AuthPage() {
-  const { next, error, invite } = Route.useSearch();
-  useEffect(() => { if (invite) localStorage.setItem("videotron_invite", invite.trim().toUpperCase()); }, [invite]);
+  const { next, error, invite, no_bonus } = Route.useSearch();
+  const noBonus = no_bonus === "1";
   const nav = useNavigate();
   const target = safeNext(next);
   const [syncing, setSyncing] = useState(false);
@@ -83,7 +83,7 @@ function AuthPage() {
       <div className="panel w-full max-w-[440px] overflow-hidden">
         <div className="aperture flex items-center justify-between rounded-none border-x-0 border-t-0 px-6 py-5">
           <div className="[&_a]:text-[#eef6ff] [&_svg]:text-signal"><Logo /></div>
-          <span className="readout text-sm text-signal">+{formatUsd(SIGNUP_BONUS_TOKENS)}</span>
+          {!noBonus && <span className="readout text-sm text-signal">+{formatUsd(SIGNUP_BONUS_TOKENS)}</span>}
         </div>
 
         <div className="px-6 pb-7 pt-7 sm:px-8">
@@ -95,7 +95,7 @@ function AuthPage() {
             One account per person. Join the Discord server, watch ads, get paid.
           </p>
 
-          {invite && (
+          {invite && !noBonus && (
             <p className="mt-5 border-l-2 border-primary bg-secondary/60 px-4 py-3 font-mono text-[11px] text-foreground">
               Invite {invite.trim().toUpperCase()} applied after sign-in.
             </p>

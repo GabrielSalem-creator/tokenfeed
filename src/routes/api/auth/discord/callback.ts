@@ -9,6 +9,7 @@ import {
   sharedCookieDomain,
   signValue,
   verifyValue,
+  resolveRefCode,
 } from "@/lib/api/auth.server";
 import { lookupIp } from "@/lib/api/network.server";
 import { sha256 } from "@/lib/hash";
@@ -63,9 +64,10 @@ async function newApiKey(userId: string): Promise<string | null> {
   return result?.ok ? raw : null;
 }
 
-function fail(origin: string, reason: string, next: string, invite?: string | null) {
+function fail(origin: string, reason: string, next: string, invite?: string | null, noBonus = false) {
   const params = new URLSearchParams({ error: reason, next });
   if (invite) params.set("invite", invite);
+  if (noBonus) params.set("no_bonus", "1");
   const domainAttr = sharedCookieDomain(origin) ? " Domain=videotron.dev;" : "";
   const headers = new Headers({
     location: `${origin}/auth?${params.toString()}`,
@@ -85,6 +87,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
         const oauthError = url.searchParams.get("error");
+        let noBonus = false;
 
         if (oauthError === "access_denied") return fail(origin, "cancelled", "/watch");
         if (oauthError) return fail(origin, "discord_cancelled", "/watch");
@@ -93,11 +96,16 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
         }
         if (!code || !state) return fail(origin, "missing_code", "/watch");
 
-        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; origin?: string | null; linkUserId?: string | null }>(state);
+        const decoded = await verifyValue<{ n: string; next: string; invite?: string | null; noBonus?: boolean; origin?: string | null; linkUserId?: string | null }>(state);
         const nonce = parseCookies(request.headers.get("cookie"))[OAUTH_COOKIE];
-        const rawInvite = String(decoded?.invite ?? "").trim().toUpperCase();
-        const invite = /^[A-Z0-9-]{4,32}$/.test(rawInvite) ? rawInvite : null;
-        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch", invite);
+        const locked = await resolveRefCode(request);
+        const invite = locked.locked ? locked.code : (decoded?.invite ?? null);
+        noBonus = !!decoded?.noBonus;
+        if (invite && !locked.locked) {
+          const info = await db<{ disabled: boolean } | null>("inviteInfo", { code: invite }).catch(() => null);
+          noBonus = !!info?.disabled;
+        }
+        if (!decoded || !nonce || decoded.n !== nonce) return fail(origin, "bad_state", "/watch", invite, noBonus);
         const landingOrigin = safeReturnOrigin(decoded.origin, origin);
         const next = safeNext(decoded.next);
         const redirectUri = env.DISCORD_REDIRECT_URI || `${origin}/api/auth/discord/callback`;
@@ -113,14 +121,14 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
           }),
         }, "token exchange");
         const accessToken = tokenResult.data?.access_token;
-        if (!tokenResult.ok || !accessToken) return fail(landingOrigin, "discord_token_failed", next, invite);
+        if (!tokenResult.ok || !accessToken) return fail(landingOrigin, "discord_token_failed", next, invite, noBonus);
 
         const userResult = await discordApi<DiscordUser>("https://discord.com/api/users/@me", {
           headers: { authorization: `Bearer ${accessToken}` },
         }, "user");
         const d = userResult.data;
-        if (!userResult.ok || !d?.id || !d.email) return fail(landingOrigin, "discord_account_error", next, invite);
-        if (d.verified === false) return fail(landingOrigin, "discord_email_not_verified", next, invite);
+        if (!userResult.ok || !d?.id || !d.email) return fail(landingOrigin, "discord_account_error", next, invite, noBonus);
+        if (d.verified === false) return fail(landingOrigin, "discord_email_not_verified", next, invite, noBonus);
 
         let joinedGuild = false;
         if (env.DISCORD_GUILD_ID && env.DISCORD_BOT_TOKEN) {
@@ -173,8 +181,8 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
               ua: meta.ua,
             },
           });
-          if (result?.error === "DISCORD_ALREADY_LINKED") return fail(landingOrigin, "discord_already_linked", next, invite);
-          if (!result?.user?.id) return fail(landingOrigin, "account_error", next, invite);
+          if (result?.error === "DISCORD_ALREADY_LINKED") return fail(landingOrigin, "discord_already_linked", next, invite, noBonus);
+          if (!result?.user?.id) return fail(landingOrigin, "account_error", next, invite, noBonus);
 
           const session = await signValue({ uid: result.user.id }, 60 * 60 * 24 * 30);
           const cookieDomain = sharedCookieDomain(landingOrigin);
@@ -196,7 +204,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
           return new Response(null, { status: 302, headers });
         } catch (e) {
           console.error("discord sign-in failed", e);
-          return fail(landingOrigin, "database_error", next, invite);
+          return fail(landingOrigin, "database_error", next, invite, noBonus);
         }
       },
     },
