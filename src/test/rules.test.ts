@@ -4,7 +4,7 @@ import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, MIN_RESPON
 const good = "This product generates fast video clips from text prompts easily";
 
 describe("earning rules", () => {
-  it("pays 20,000 tokens ($2.00) per ad", () => expect(REWARD_TOKENS_PER_AD).toBe(20_000));
+  it("pays a conservative 2,500 tokens ($0.25) per ad", () => expect(REWARD_TOKENS_PER_AD).toBe(2_500));
   it("requires 60 seconds of watching", () => expect(MIN_WATCH_SECONDS).toBe(60));
   it("requires 60 typed characters", () => expect(MIN_RESPONSE_CHARS).toBe(60));
   it("requires 10 words", () => expect(MIN_RESPONSE_WORDS).toBe(10));

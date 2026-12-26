@@ -1,7 +1,7 @@
 // Business rules for earning and spending tokens (10,000 = $1).
 // Ad payout can be configured in Admin → Settings.
-// Current: $2.00 per verified ad = 20_000 tokens.
-export const REWARD_TOKENS_PER_AD = 20_000; // $2.00
+// Current: $0.25 per verified ad = 2_500 tokens.
+export const REWARD_TOKENS_PER_AD = 2_500; // $0.25
 export const SIGNUP_BONUS_TOKENS = 10_000; // $1
 export const INVITER_BONUS_TOKENS = 25_000; // $2.50
 export const INVITED_BONUS_TOKENS = 25_000; // $2.50

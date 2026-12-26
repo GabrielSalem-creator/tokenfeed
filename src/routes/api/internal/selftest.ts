@@ -223,6 +223,22 @@ export const Route = createFileRoute("/api/internal/selftest")({
             return `${r.reward} tokens each`;
           });
 
+          await run("private live chat is admin-gated per user", async () => {
+            const before = await db<{ messages: unknown[] }>("chatMessages", { userId });
+            assert(before.messages.length === 0, "chat readable before admin enabled it");
+            const blocked = await db<{ ok: boolean; error?: string }>("sendChatMessage", { userId, text: "should be rejected" });
+            assert(!blocked.ok && blocked.error === "CHAT_DISABLED", "user posted while chat was disabled");
+            await db("adminToggleChatUser", { id: userId, enabled: true, actor: "selftest" });
+            const fromAdmin = await db<{ ok: boolean }>("adminSendChatMessage", { userId, text: "admin hello", actor: "selftest" });
+            const fromUser = await db<{ ok: boolean }>("sendChatMessage", { userId, text: "user hello" });
+            assert(fromAdmin.ok && fromUser.ok, "chat message send failed");
+            const room = await db<{ messages: { text: string; isAdmin: boolean }[] }>("chatMessages", { userId });
+            assert(room.messages.length === 2 && room.messages[0]?.isAdmin === true && room.messages[1]?.isAdmin === false, "room did not contain both messages in order");
+            const snapshot = await db<{ selectedUserId: string | null; messages: unknown[] }>("adminChatSnapshot", { userId });
+            assert(snapshot.selectedUserId === userId && snapshot.messages.length === 2, "admin snapshot did not select the user's room");
+            return "private room, admin-only open/close";
+          });
+
           await run("agent snapshot computes", async () => {
             const s = await db<Record<string, unknown>>("agentSnapshot");
             assert(s && typeof s === "object" && "totals" in s && "integrity" in s, "snapshot shape is wrong");

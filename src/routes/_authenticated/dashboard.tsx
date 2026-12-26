@@ -282,8 +282,8 @@ function Dashboard() {
         </section>
         <section className="panel mt-8 p-6 md:p-8">
           <p className="eyebrow">Live Chat</p>
-          <h2 className="mt-2 font-display text-[26px] font-semibold">Chat with users</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Admin can enable chat for specific users. The chat popup will appear only for those users.</p>
+          <h2 className="mt-2 font-display text-[26px] font-semibold">Private live chat</h2>
+          <p className="mt-2 text-sm text-muted-foreground">When admin enables live chat for your account, this popup opens here and stays until admin closes it.</p>
           <div className="mt-4 flex items-center gap-2">
             <span className="text-xs font-mono uppercase">Chat enabled: </span>
             <span className={`font-mono text-sm ${p.chat_enabled ? "text-primary" : "text-muted-foreground"}`}>${p.chat_enabled ? "ON" : "OFF"}</span>

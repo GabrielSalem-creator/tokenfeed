@@ -120,23 +120,31 @@ export type AdminChatMessage = {
   id: string;
   userId: string;
   name: string;
-  email: string | null;
+  email?: string | null;
   text: string;
   createdAt: string;
   isAdmin: boolean;
 };
 
+export type AdminChatRoom = {
+  id: string;
+  name: string;
+  email: string;
+  chatEnabled: boolean;
+};
+
 export type AdminChatSnapshot = {
+  rooms: AdminChatRoom[];
+  selectedUserId: string | null;
   messages: AdminChatMessage[];
-  enabled: boolean;
-  sticky: boolean;
 };
 
 export const getChatSnapshot = createServerFn({ method: "GET" })
   .middleware([requireAuth])
-  .handler(async ({ context }): Promise<AdminChatSnapshot> => {
+  .inputValidator((d) => z.object({ userId: z.string().min(1).max(120).optional() }).parse(d))
+  .handler(async ({ data, context }): Promise<AdminChatSnapshot> => {
     assertAdmin(context.isAdmin);
-    return await db<AdminChatSnapshot>("adminChatSnapshot", {});
+    return await db<AdminChatSnapshot>("adminChatSnapshot", { userId: data.userId });
   });
 
 export const adjustCredits = createServerFn({ method: "POST" })

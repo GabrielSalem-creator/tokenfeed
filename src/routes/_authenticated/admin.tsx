@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings } from "@/lib/api/admin.functions";
+import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings, type AdminChatSnapshot } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
 import { formatUsd, tokensFromUsd } from "@/lib/money";
-import { postChatMessage, setChatPopup } from "@/lib/api/chat.functions";
+import { postChatMessage } from "@/lib/api/chat.functions";
+import { ChatPopup } from "@/components/tf/ChatPopup";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,7 +57,16 @@ function Admin() {
   const { data } = useSuspenseQuery(adminQuery(fn));
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin"] });
+  const [chatUserId, setChatUserId] = useState<string | null>(null);
+  const chatFn = useServerFn(toggleChatUser);
   const max = Math.max(1, ...data.days.map((d) => Math.max(d.signups, d.ownerSignups ?? 0, d.views)));
+  const closeChatForUser = async () => {
+    if (!chatUserId) return;
+    await chatFn({ data: { id: chatUserId, enabled: false } });
+    setChatUserId(null);
+    toast.success("Live chat closed");
+    refresh();
+  };
 
   return (
     <div className="min-h-screen">
@@ -107,19 +117,25 @@ function Admin() {
             </div>
           </TabsContent>
 
-          <TabsContent value="users" className="mt-6"><UsersTab data={data} refresh={refresh} /></TabsContent>
+          <TabsContent value="users" className="mt-6"><UsersTab data={data} refresh={refresh} onOpenChat={(id) => setChatUserId(id)} /></TabsContent>
           <TabsContent value="activity" className="mt-6"><ActivityTab data={data} /></TabsContent>
           <TabsContent value="ads" className="mt-6"><AdsTab data={data} refresh={refresh} sponsored={false} /></TabsContent>
           <TabsContent value="sponsored" className="mt-6"><AdsTab data={data} refresh={refresh} sponsored /></TabsContent>
-          <TabsContent value="liveChat" className="mt-6"><LiveChat /></TabsContent>
+          <TabsContent value="liveChat" className="mt-6"><LiveChat refresh={refresh} /></TabsContent>
           <TabsContent value="settings" className="mt-6"><SettingsTab data={data} refresh={refresh} /></TabsContent>
         </Tabs>
       </main>
+      <ChatPopup
+        chatEnabled={!!chatUserId}
+        roomUserId={chatUserId ?? undefined}
+        title={chatUserId ? `Live chat · ${data.users.find((u) => u.id === chatUserId)?.display_name || data.users.find((u) => u.id === chatUserId)?.email || "User"}` : "Live chat"}
+        onAdminClose={() => void closeChatForUser()}
+      />
     </div>
   );
 }
 
-function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
+function UsersTab({ data, refresh, onOpenChat }: { data: AdminData; refresh: () => void; onOpenChat: (id: string) => void }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const blockFn = useServerFn(setUserBlocked);
@@ -173,10 +189,14 @@ function UsersTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
             {(u as any).referred_by && <p className="mt-1 text-center font-mono text-[10px] text-muted-foreground">First-touch referrer: {(u as any).referred_by}{(u as any).owner_link_signup ? " · owner link" : ""}</p>}
             {u.block_reason && <p className="mt-4 rounded-[4px] bg-hot/10 p-3 text-sm text-hot">{u.block_reason}</p>}
             <div className="mt-6 space-y-2 border-y border-border py-4">
-              <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
-                <span>Enable live chat <span className="block text-xs text-muted-foreground">Show the chat popup for this user only.</span></span>
-                <Switch checked={!!(u as any).chat_enabled} onCheckedChange={async (v) => { await chatFn({ data: { id: u.id, enabled: v } }); toast.success("Saved"); refresh(); }} />
-              </label>
+              <div className="flex items-center justify-between gap-4 text-sm">
+                <span>{u.chat_enabled ? "Live chat is on" : "Start live chat"} <span className="block text-xs text-muted-foreground">Private popup for this user only. They cannot close it; close it here when you're done.</span></span>
+                <Button variant="hero" size="sm" onClick={async () => {
+                  if (!u.chat_enabled) await chatFn({ data: { id: u.id, enabled: true } });
+                  onOpenChat(u.id);
+                  refresh();
+                }}><MessageSquare className="h-3.5 w-3.5" /> Live chat</Button>
+              </div>
               <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
                 <span>No bonus on their invite link <span className="block text-xs text-muted-foreground">Signups via their link get $0 and earn no referral rewards.</span></span>
                 <Switch checked={!!(u as any).referral_rewards_disabled} onCheckedChange={async (v) => { await ownerLinkFn({ data: { id: u.id, disabled: v } }); toast.success("Saved"); refresh(); }} />
@@ -310,73 +330,90 @@ function AdsTab({ data, refresh, sponsored }: { data: AdminData; refresh: () => 
   );
 }
 
-function LiveChat() {
+function LiveChat({ refresh }: { refresh: () => void }) {
   const snapFn = useServerFn(getChatSnapshot);
   const sendFn = useServerFn(postChatMessage);
-  const popupFn = useServerFn(setChatPopup);
-  const [messages, setMessages] = useState<Awaited<ReturnType<typeof getChatSnapshot>>["messages"]>([]);
+  const chatFn = useServerFn(toggleChatUser);
+  const [snapshot, setSnapshot] = useState<AdminChatSnapshot>({ rooms: [], selectedUserId: null, messages: [] });
+  const [selected, setSelected] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [enabled, setEnabled] = useState(false);
-  const [sticky, setSticky] = useState(false);
+  const [q, setQ] = useState("");
 
-  const load = async () => {
-    const r = await snapFn();
-    setMessages(r.messages ?? []);
-    setEnabled(!!r.enabled);
-    setSticky(!!r.sticky);
-  };
+  const load = useCallback(async () => {
+    const r = await snapFn({ data: selected ? { userId: selected } : {} });
+    setSnapshot(r);
+    if (!selected && r.selectedUserId) setSelected(r.selectedUserId);
+  }, [snapFn, selected]);
 
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), 4000);
+    const t = setInterval(() => void load(), 3000);
     return () => clearInterval(t);
-  }, []);
+  }, [load]);
+
+  const active = snapshot.rooms.find((r) => r.id === (selected ?? snapshot.selectedUserId));
+  const rooms = snapshot.rooms.filter((r) => !q || `${r.name} ${r.email}`.toLowerCase().includes(q.toLowerCase()));
+  const targetId = active?.id ?? null;
 
   const send = async () => {
-    if (!input.trim()) return;
-    const r = await sendFn({ data: { text: input } });
+    if (!input.trim() || !targetId) return;
+    const r = await sendFn({ data: { text: input, userId: targetId } });
     if (r.ok) { setInput(""); await load(); }
     else toast.error(r.error ?? "Could not send");
   };
 
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr_260px]">
+    <div className="grid gap-6 md:grid-cols-[280px_1fr]">
       <section className="panel flex h-[540px] flex-col shadow-card">
-        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
-          <MessageSquare className="h-4 w-4 text-primary" />
-          <h2 className="text-lg font-bold">Shared chat room</h2>
-          <span className="ml-auto font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{messages.length} messages</span>
+        <div className="border-b border-border px-4 py-4">
+          <div className="flex items-center gap-2"><MessageSquare className="h-4 w-4 text-primary" /><h2 className="text-lg font-bold">User chats</h2></div>
+          <div className="relative mt-3"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a user…" className="rounded-[4px] pl-9" /></div>
+        </div>
+        <div className="flex-1 divide-y overflow-y-auto">
+          {rooms.map((r) => (
+            <button key={r.id} onClick={() => setSelected(r.id)} className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm hover:bg-secondary/50 ${r.id === targetId ? "bg-secondary" : ""}`}>
+              <div className="min-w-0">
+                <div className="truncate font-medium">{r.name}</div>
+                <div className="truncate font-mono text-[10px] text-muted-foreground">{r.email}</div>
+              </div>
+              {r.chatEnabled && <span className="shrink-0 rounded-[4px] bg-primary/15 px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-primary">On</span>}
+            </button>
+          ))}
+          {rooms.length === 0 && <p className="p-4 text-sm text-muted-foreground">No users.</p>}
+        </div>
+      </section>
+      <section className="panel flex h-[540px] flex-col shadow-card">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
+          <h2 className="text-lg font-bold">{active ? active.name : "Private chat"}</h2>
+          {active && <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{active.email}</span>}
+          <div className="ml-auto flex items-center gap-3">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{snapshot.messages.length} messages</span>
+            {active && (
+              <Button size="sm" variant={active.chatEnabled ? "destructive" : "hero"} onClick={async () => {
+                await chatFn({ data: { id: active.id, enabled: !active.chatEnabled } });
+                await load();
+                refresh();
+                toast.success(active.chatEnabled ? "Live chat closed" : "Live chat enabled");
+              }}>{active.chatEnabled ? "Close live chat" : "Enable live chat"}</Button>
+            )}
+          </div>
         </div>
         <div className="flex-1 space-y-3 overflow-y-auto p-5">
-          {messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Enable chat on a user to let them join.</p>}
-          {messages.map((m) => (
+          {!active && <p className="text-sm text-muted-foreground">Select a user to open their private chat room.</p>}
+          {active && snapshot.messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Enable live chat for this user from their profile drawer or here.</p>}
+          {snapshot.messages.map((m) => (
             <div key={m.id} className={`rounded-[4px] border p-3 text-sm ${m.isAdmin ? "ml-8 border-primary/40 bg-primary/10" : "mr-8 bg-secondary/50"}`}>
               <div className="flex items-center justify-between gap-3">
                 <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">{m.name}{m.isAdmin ? " · Admin" : ""}</span>
                 <span className="font-mono text-[10px] text-muted-foreground">{ago(m.createdAt)}</span>
               </div>
-              {m.email && !m.isAdmin && <p className="font-mono text-[10px] text-muted-foreground">{m.email}</p>}
               <p className="mt-1 whitespace-pre-wrap break-words">{m.text}</p>
             </div>
           ))}
         </div>
         <div className="flex gap-2 border-t border-border p-4">
-          <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Reply as admin…" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send(); } }} />
-          <Button variant="hero" onClick={() => void send()} disabled={!input.trim()}>Send</Button>
-        </div>
-      </section>
-      <section className="panel h-fit p-5 shadow-card">
-        <h2 className="text-lg font-bold">Popup controls</h2>
-        <p className="mt-1 text-sm text-muted-foreground">The popup appears only for users enabled individually in their drawer under Users.</p>
-        <div className="mt-5 space-y-3 border-t border-border pt-4">
-          <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
-            <span>Global kill switch</span>
-            <Switch checked={enabled} onCheckedChange={async (v) => { setEnabled(v); await popupFn({ data: { enabled: v } }); }} />
-          </label>
-          <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
-            <span>Open popup automatically</span>
-            <Switch checked={sticky} onCheckedChange={async (v) => { setSticky(v); await popupFn({ data: { sticky: v } }); }} />
-          </label>
+          <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder={active ? `Reply to ${active.name}…` : "Select a user first"} disabled={!active} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send(); } }} />
+          <Button variant="hero" onClick={() => void send()} disabled={!input.trim() || !active}>Send</Button>
         </div>
       </section>
     </div>
@@ -386,7 +423,7 @@ function LiveChat() {
 function SettingsTab({ data, refresh }: { data: AdminData; refresh: () => void }) {
   const saveFn = useServerFn(saveSettings);
   const [n, setN] = useState(data.settings.sponsorEveryN);
-  const [payout, setPayout] = useState(formatUsd(data.settings.adRewardTokens ?? 20000).replace("$", ""));
+  const [payout, setPayout] = useState(formatUsd(data.settings.adRewardTokens ?? 2500).replace("$", ""));
   return (
     <div className="max-w-xl space-y-6">
       <section className="panel p-6 shadow-card">

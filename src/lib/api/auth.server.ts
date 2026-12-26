@@ -26,6 +26,7 @@ export type SessionUser = {
   is_vpn: boolean;
   discord_id?: string | null;
   joined_guild?: boolean;
+  chat_enabled?: boolean;
   created_at: string;
   last_seen_at: string;
 };

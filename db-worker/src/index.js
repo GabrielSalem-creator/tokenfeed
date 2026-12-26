@@ -143,6 +143,7 @@ export class Ledger extends DurableObject {
       ["users", "referral_rewards_disabled", "referral_rewards_disabled INTEGER NOT NULL DEFAULT 0"],
       ["users", "excluded_from_stats", "excluded_from_stats INTEGER NOT NULL DEFAULT 0"],
       ["users", "chat_enabled", "chat_enabled INTEGER NOT NULL DEFAULT 0"],
+      ["chat_messages", "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0"],
       ["credit_log", "kind", "kind TEXT NOT NULL DEFAULT ''"],
       ["referrals", "payout_tokens", "payout_tokens INTEGER NOT NULL DEFAULT 0"],
       ["referrals", "qualified_at", "qualified_at TEXT"],
@@ -187,12 +188,12 @@ export class Ledger extends DurableObject {
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('last_x_sync','0',?)`,
       nowIso(),
     );
-    // $2.00 per verified ad (20,000 tokens). Upgrade the old conservative default.
+    // $0.25 per verified ad (2,500 tokens).
     this.run(
-      `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ad_reward_tokens','20000',?)`,
+      `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ad_reward_tokens','2500',?)`,
       nowIso(),
     );
-    this.run(`UPDATE app_settings SET value = '20000' WHERE key = 'ad_reward_tokens' AND value = '2500'`);
+    this.run(`UPDATE app_settings SET value = '2500' WHERE key = 'ad_reward_tokens' AND value = '20000'`);
     const defaults = [
       ["agent_enabled", "1"],
       ["agent_cadence_minutes", "15"],
@@ -888,7 +889,7 @@ export class Ledger extends DurableObject {
         today(),
       );
       if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 50)) return { ok: false, error: "DAILY_LIMIT" };
-      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 20_000)));
+      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 2_500)));
       this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
         `UPDATE users SET credits = credits + ?, ads_watched = ads_watched + 1, last_seen_at = ? WHERE id = ?`,
@@ -1204,7 +1205,7 @@ export class Ledger extends DurableObject {
       settings: {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
-        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "20000"))) || 20000,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "2500"))) || 2500,
       },
     };
   }
@@ -1248,63 +1249,45 @@ export class Ledger extends DurableObject {
     return { ok: true };
   }
 
-  /** Public live chat: users and admin share one room. */
-  chatMessages(p) {
-    const enabled = this.setting("chat_popup_enabled", "0") === "1";
-    const sticky = this.setting("chat_popup_sticky", "0") === "1";
-    const u = p?.userId ? this.userById(p.userId) : null;
-    const allowed = !!u && (!!u.chat_enabled || this.isAdmin(String(u.email ?? "")));
-    if (!enabled || !allowed) return { messages: [], enabled, sticky };
-    const since = p?.since && /^\d{4}-\d{2}-\d{2}T/.test(String(p.since)) ? String(p.since) : null;
-    const rows = since
-      ? this.q(
-          `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
-           FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
-           WHERE m.created_at > ? ORDER BY m.created_at ASC LIMIT 200`,
-          since,
-        )
-      : this.q(
-          `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
-           FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
-           ORDER BY m.created_at DESC LIMIT 100`,
-        ).reverse();
+  /** Private 1:1 chat room scoped to one user. isAdminCaller unlocks admin reads/writes. */
+  chatMessages(p, isAdminCaller = false) {
+    const target = p?.userId ? this.userById(p.userId) : null;
+    if (!target) return { messages: [] };
+    if (!isAdminCaller && !target.chat_enabled) return { messages: [] };
+    const rows = this.q(
+      `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, m.is_admin
+       FROM chat_messages m WHERE m.user_id = ? ORDER BY m.created_at ASC LIMIT 200`,
+      target.id,
+    );
     return {
       messages: rows.map((r) => ({
         id: r.id,
         userId: r.user_id,
-        name: r.sender_name || "User",
+        name: r.sender_name || (r.is_admin ? "Admin" : "User"),
         text: r.text,
         createdAt: r.created_at,
-        isAdmin: this.isAdmin(String(r.email ?? "")),
+        isAdmin: !!r.is_admin,
       })),
-      enabled,
-      sticky,
     };
   }
 
-  sendChatMessage(p) {
-    const u = this.userById(p.userId);
-    if (!u) return { ok: false, error: "NO_USER" };
-    if (u.blocked) return { ok: false, error: "BLOCKED" };
-    if (!u.chat_enabled && !this.isAdmin(String(u.email ?? ""))) return { ok: false, error: "CHAT_DISABLED" };
+  sendChatMessage(p, isAdminCaller = false) {
+    const target = this.userById(p.userId);
+    if (!target) return { ok: false, error: "NO_USER" };
+    if (target.blocked) return { ok: false, error: "BLOCKED" };
+    if (!isAdminCaller && !target.chat_enabled) return { ok: false, error: "CHAT_DISABLED" };
     const text = String(p.text ?? "").trim().slice(0, 600);
     if (!text) return { ok: false, error: "EMPTY_MESSAGE" };
-    const rl = this.rate({ bucket: `chat:${p.userId}`, limit: 12, windowMs: 60_000 });
+    const rl = this.rate({ bucket: `chat:${isAdminCaller ? "admin" : "user"}:${target.id}`, limit: 12, windowMs: 60_000 });
     if (!rl.ok) return { ok: false, error: "RATE_LIMIT" };
     const now = nowIso();
     const id = rid("cm");
+    const senderName = isAdminCaller ? "Admin" : (target.display_name || String(target.email ?? "").split("@")[0] || "User");
     this.run(
-      `INSERT INTO chat_messages (id, user_id, sender_name, text, created_at) VALUES (?,?,?,?,?)`,
-      id, u.id, u.display_name || String(u.email ?? "").split("@")[0] || "User", text, now,
+      `INSERT INTO chat_messages (id, user_id, sender_name, text, is_admin, created_at) VALUES (?,?,?,?,?,?)`,
+      id, target.id, senderName, text, bit(isAdminCaller), now,
     );
     return { ok: true, id, createdAt: now };
-  }
-
-  adminSetChatPopup(p) {
-    if (p.enabled !== undefined) this.setSetting("chat_popup_enabled", p.enabled ? "1" : "0");
-    if (p.sticky !== undefined) this.setSetting("chat_popup_sticky", p.sticky ? "1" : "0");
-    this.audit(p.actor ?? "admin", "chat.popup", { enabled: p.enabled, sticky: p.sticky });
-    return { ok: true, enabled: this.setting("chat_popup_enabled", "0") === "1", sticky: this.setting("chat_popup_sticky", "0") === "1" };
   }
 
   adminToggleChatUser(p) {
@@ -1313,25 +1296,21 @@ export class Ledger extends DurableObject {
     return { ok: true, enabled: !!p.enabled };
   }
 
-  adminChatSnapshot() {
-    const rows = this.q(
-      `SELECT m.id, m.user_id, m.sender_name, m.text, m.created_at, u.email
-       FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
-       ORDER BY m.created_at DESC LIMIT 200`,
-    ).reverse();
-    return {
-      messages: rows.map((r) => ({
-        id: r.id,
-        userId: r.user_id,
-        name: r.sender_name || String(r.email ?? "").split("@")[0] || "User",
-        email: r.email ?? null,
-        text: r.text,
-        createdAt: r.created_at,
-        isAdmin: this.isAdmin(String(r.email ?? "")),
-      })),
-      enabled: this.setting("chat_popup_enabled", "0") === "1",
-      sticky: this.setting("chat_popup_sticky", "0") === "1",
-    };
+  adminChatSnapshot(p) {
+    const users = this.q(
+      `SELECT id, email, display_name, chat_enabled FROM users ORDER BY created_at DESC LIMIT 200`,
+    );
+    const rooms = users.map((u) => ({
+      id: u.id,
+      name: u.display_name || String(u.email ?? "").split("@")[0] || "User",
+      email: u.email,
+      chatEnabled: !!u.chat_enabled,
+    }));
+    const selectedUserId = p?.userId && rooms.some((r) => r.id === p.userId)
+      ? p.userId
+      : (rooms.find((r) => r.chatEnabled)?.id ?? rooms[0]?.id ?? null);
+    const room = selectedUserId ? this.chatMessages({ userId: selectedUserId }, true) : { messages: [] };
+    return { rooms, selectedUserId, messages: room.messages };
   }
 
   adminAddAd(p) {
@@ -1766,7 +1745,8 @@ export class Ledger extends DurableObject {
     this.run(`DELETE FROM api_usage WHERE user_id = ?`, p.userId);
     this.run(`DELETE FROM watch_sessions WHERE user_id = ?`, p.userId);
     this.run(`DELETE FROM credit_log WHERE user_id = ?`, p.userId);
-    this.run(`UPDATE users SET credits = 0, ads_watched = 0 WHERE id = ?`, p.userId);
+    this.run(`DELETE FROM chat_messages WHERE user_id = ?`, p.userId);
+    this.run(`UPDATE users SET credits = 0, ads_watched = 0, chat_enabled = 0 WHERE id = ?`, p.userId);
     return { ok: true };
   }
 
@@ -1804,9 +1784,11 @@ export class Ledger extends DurableObject {
       case "adminAdjustCredits": return this.adminAdjustCredits(p);
       case "chatMessages": return this.chatMessages(p);
       case "sendChatMessage": return this.sendChatMessage(p);
-      case "adminSetChatPopup": return this.adminSetChatPopup(p);
+      case "adminChatMessages": return this.chatMessages(p, true);
+      case "adminSendChatMessage": return this.sendChatMessage(p, true);
+      case "adminSetChatPopup": return { ok: true };
       case "adminToggleChatUser": return this.adminToggleChatUser(p);
-      case "adminChatSnapshot": return this.adminChatSnapshot();
+      case "adminChatSnapshot": return this.adminChatSnapshot(p);
       case "adminAddAd": return this.adminAddAd(p);
       case "adminUpdateAd": return this.adminUpdateAd(p);
       case "adminSaveSettings": return this.adminSaveSettings(p);
@@ -1848,12 +1830,8 @@ export class Ledger extends DurableObject {
       case "settings": return {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
-        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "20000"))) || 20000,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "2500"))) || 2500,
         agent: this.agentConfig(),
-        chat: {
-          enabled: this.setting("chat_popup_enabled", "0") === "1",
-          sticky: this.setting("chat_popup_sticky", "0") === "1",
-        },
       };
       default: throw new Error(`Unknown op: ${op}`);
     }

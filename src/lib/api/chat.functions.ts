@@ -17,8 +17,6 @@ export type ChatMessageRow = {
 
 export type ChatMessagesResult = {
   messages: ChatMessageRow[];
-  enabled: boolean;
-  sticky: boolean;
 };
 
 export const chatCompletion = createServerFn({ method: "POST" })
@@ -129,35 +127,38 @@ export const chatCompletion = createServerFn({ method: "POST" })
     }
   });
 
+/** Loads the signed-in user's own private chat room. */
 export const getChatMessages = createServerFn({ method: "GET" })
   .middleware([requireAuth])
   .handler(async ({ context }) => {
     return await db<ChatMessagesResult>("chatMessages", { userId: context.userId });
   });
 
+/** Loads a specific user's private room (admin only). */
+export const getAdminChatRoom = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ userId: z.string().min(1).max(120) }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (!context.isAdmin) throw new Error("Forbidden");
+    return await db<ChatMessagesResult>("adminChatMessages", { userId: data.userId });
+  });
+
+/**
+ * Users post to their own room. Admins pass `userId` to reply inside that
+ * user's private room.
+ */
 export const postChatMessage = createServerFn({ method: "POST" })
   .middleware([requireAuth])
-  .inputValidator((d) => z.object({ text: z.string().min(1).max(600) }).parse(d))
+  .inputValidator((d) => z.object({ text: z.string().min(1).max(600), userId: z.string().min(1).max(120).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const text = String(data.text ?? "").trim();
     if (!text) return { ok: false as const, error: "EMPTY_MESSAGE" };
+    const targetUserId = context.isAdmin && data.userId ? data.userId : context.userId;
+    const isAdminToUser = targetUserId !== context.userId;
     const r = await db<{ ok: boolean; error?: string; id?: string; createdAt?: string }>(
-      "sendChatMessage",
-      { userId: context.userId, text },
+      isAdminToUser ? "adminSendChatMessage" : "sendChatMessage",
+      { userId: targetUserId, text, actor: context.userId },
     );
     if (!r.ok) return { ok: false as const, error: r.error ?? "Could not send message." };
     return { ok: true as const, id: r.id, createdAt: r.createdAt };
-  });
-
-export const setChatPopup = createServerFn({ method: "POST" })
-  .middleware([requireAuth])
-  .inputValidator((d) => z.object({ enabled: z.boolean().optional(), sticky: z.boolean().optional() }).parse(d))
-  .handler(async ({ data, context }) => {
-    if (!context.isAdmin) throw new Error("Forbidden");
-    const r = await db<{ ok: boolean; error?: string; enabled?: boolean; sticky?: boolean }>(
-      "adminSetChatPopup",
-      { enabled: data.enabled, sticky: data.sticky, actor: context.userId },
-    );
-    if (!r.ok) return { ok: false as const, error: r.error ?? "Could not update chat settings." };
-    return { ok: true as const, enabled: r.enabled, sticky: r.sticky };
   });
