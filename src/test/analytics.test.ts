@@ -102,4 +102,13 @@ describe("admin analytics (real ledger, seeded users)", () => {
     expect(out.csv.split("\n")[0]).toContain("email,name,created_at");
     expect(out.csv.split("\n").length).toBe(2);
   });
+
+  it("publicStats exposes aggregates only and ignores test/excluded accounts", async () => {
+    const u = user(); watch(u, 0, ago(1), { claimed: true });
+    L.run(`INSERT INTO users (id, google_sub, email, credits, ads_watched, created_at, test_account) VALUES ('t1','gt','t@x.com',0,0,?,1)`, ago(1));
+    L.run(`INSERT INTO credit_log (id, user_id, ad_id, credits, kind, created_at) VALUES ('clt','t1','x',2500,'WATCH',?)`, ago(1));
+    const s = await L.handle("publicStats", {});
+    expect(s).toMatchObject({ users: 1, adsVerified: 1, creditTokens: 2500, apiCalls: 0 });
+    expect(Object.keys(s).sort()).toEqual(["adsVerified", "apiCalls", "creditTokens", "since", "users"]);
+  });
 });

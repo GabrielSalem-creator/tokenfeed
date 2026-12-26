@@ -799,6 +799,19 @@ export class Ledger extends DurableObject {
     return { ok: true, stored };
   }
 
+  /** Aggregate-only numbers safe to show publicly (no user data). Excludes test and excluded accounts. */
+  publicStats() {
+    const n = (sql, ...a) => Number(this.one(sql, ...a)?.n ?? 0);
+    const w = `test_account = 0 AND excluded_from_stats = 0`;
+    return {
+      users: n(`SELECT COUNT(*) AS n FROM users WHERE ${w}`),
+      adsVerified: n(`SELECT COUNT(*) AS n FROM credit_log c JOIN users u ON u.id = c.user_id AND u.${w.replace(" AND ", " AND u.")} WHERE c.kind = 'WATCH'`),
+      creditTokens: n(`SELECT COALESCE(SUM(c.credits),0) AS n FROM credit_log c JOIN users u ON u.id = c.user_id AND u.${w.replace(" AND ", " AND u.")} WHERE c.kind = 'WATCH'`),
+      apiCalls: n(`SELECT COUNT(*) AS n FROM api_usage a JOIN users u ON u.id = a.user_id AND u.${w.replace(" AND ", " AND u.")} WHERE a.refunded = 0`),
+      since: this.one(`SELECT MIN(created_at) AS t FROM users WHERE ${w}`)?.t ?? null,
+    };
+  }
+
   /** Save the onboarding survey profile (role, interests, device) for a user. */
   updateProfile(p) {
     return this.tx(() => {
@@ -1906,6 +1919,7 @@ export class Ledger extends DurableObject {
       case "refund": return this.refund(p);
       case "adminData": return this.adminData();
       case "track": return this.track(p);
+      case "publicStats": return this.publicStats();
       case "adminAnalytics": return buildAnalytics(this, { days: p.days });
       case "adminExport": return exportCsv(this, String(p.kind ?? ""));
       case "adminUserJourney": return userJourney(this, String(p.userId ?? ""));

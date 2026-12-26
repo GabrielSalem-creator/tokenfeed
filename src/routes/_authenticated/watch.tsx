@@ -16,9 +16,9 @@ import { track, flush } from "@/lib/track";
 export const Route = createFileRoute("/_authenticated/watch")({
   head: () => ({ meta: [
     { title: "Watch & Earn — Videotron" },
-    { name: "description", content: "Watch tech videos and earn cash each time." },
+    { name: "description", content: "Watch tech videos and earn AI credit each time." },
     { property: "og:title", content: "Watch & Earn — Videotron" },
-    { property: "og:description", content: "Watch tech videos, earn cash." },
+    { property: "og:description", content: "Watch tech videos, earn AI credit." },
   ] }),
   component: Watch,
 });
@@ -55,7 +55,7 @@ function Watch() {
       device.current = await getDeviceId();
       const [net, feed, dash] = await Promise.all([regFn({ data: { deviceId: device.current } }), feedFn(), dashFn()]);
       if (net.blocked) setBlocked(net.reason ?? "Blocked");
-      else if (net.vpn) setBlocked("VPN or proxy detected. Turn it off and reload to earn cash.");
+      else if (net.vpn) setBlocked("VPN or proxy detected. Turn it off and reload to earn credit.");
       setAds(feed.ads); setTokens(Number((dash.profile as any)?.credits ?? (dash.profile as any)?.tokens ?? 0));
       const profile = (dash.profile as any)?.profile;
       let hasSurvey = !!profile;

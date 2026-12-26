@@ -10,7 +10,7 @@ export const Route = createFileRoute("/docs")({
       { title: "API Docs — Videotron" },
       { name: "description", content: "Call AI models with your Videotron API key. Models, pricing per call, and code examples." },
       { property: "og:title", content: "Videotron API Docs" },
-      { property: "og:description", content: "OpenAI-compatible chat API paid with cash you earn watching ads." },
+      { property: "og:description", content: "OpenAI-compatible chat API paid with AI credit you earn watching ads." },
     ],
   }),
   component: Docs,

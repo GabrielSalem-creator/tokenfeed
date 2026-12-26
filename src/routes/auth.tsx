@@ -17,9 +17,9 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign in — Videotron" },
-      { name: "description", content: "Sign in with Discord or Google to earn cash on Videotron." },
+      { name: "description", content: "Sign in with Discord or Google to earn AI credit on Videotron." },
       { property: "og:title", content: "Sign in — Videotron" },
-      { property: "og:description", content: "Sign in with Discord to start earning cash." },
+      { property: "og:description", content: "Sign in with Discord to start earning AI credit." },
     ],
   }),
   component: AuthPage,
@@ -94,7 +94,7 @@ function AuthPage() {
             Sign in to earn.
           </h1>
           <p className="mt-3 text-[13px] leading-6 text-muted-foreground">
-            One account per person. Join the Discord server, watch ads, get paid.
+            One account per person. Watch ads, earn AI credit, spend it on models.
           </p>
 
           {invite && !noBonus && (

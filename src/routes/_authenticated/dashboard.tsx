@@ -150,7 +150,7 @@ function Dashboard() {
               onClick={() => {
                 if (!inviteCode) return;
                 const url = `${window.location.origin}/invite/${inviteCode}`;
-                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn cash, and spend it on Opus, GPT-6 and more.\n\nJoin with my link:`;
+                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn AI credit, and spend it on models in chat or the API.\n\nJoin with my link:`;
                 const intent = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}&related=GabSal8`;
                 window.open(intent, "_blank", "noopener,noreferrer,width=600,height=700");
               }}
@@ -164,7 +164,7 @@ function Dashboard() {
               onClick={() => {
                 if (!inviteCode) return;
                 const url = `${window.location.origin}/invite/${inviteCode}`;
-                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn cash, and spend it on Opus, GPT-6 and more.\n\nJoin with my link: ${url}`;
+                const text = `Opus + GPT-6 on Videotron.\n\nWatch real tech ads, earn AI credit, and spend it on models in chat or the API.\n\nJoin with my link: ${url}`;
                 void navigator.clipboard.writeText(text);
                 toast.success("Post text copied");
               }}

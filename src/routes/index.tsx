@@ -5,17 +5,18 @@ import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Aperture } from "@/components/tf/Aperture";
 import { Button } from "@/components/ui/button";
 import { fetchMe } from "@/lib/auth-client";
-import { REWARD_TOKENS_PER_AD } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS } from "@/lib/rules";
 import { updateProfile } from "@/lib/api/platform.functions";
 import { formatUsd } from "@/lib/money";
+import { HowItWorks, PlainTruth, LiveProof, Maker, Faq } from "@/components/tf/TrustSections";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Videotron: Get paid to watch tech ads" },
-      { name: "description", content: "Watch real tech ads, prove you watched, and spend the cash on Opus, GPT-6 and the API. Real attention, real money." },
-      { property: "og:title", content: "Videotron: Get paid to watch." },
-      { property: "og:description", content: `${formatUsd(REWARD_TOKENS_PER_AD)} per verified ad. Spend it in chat or through an OpenAI-compatible API.` },
+      { title: "Videotron: Watch tech ads, earn AI credit" },
+      { name: "description", content: "Watch short tech videos, prove you watched, and spend the credit on AI models in chat or through an API. It is credit for AI usage, not withdrawable cash." },
+      { property: "og:title", content: "Videotron: Watch tech ads, earn AI credit." },
+      { property: "og:description", content: `${formatUsd(REWARD_TOKENS_PER_AD)} of AI credit per verified ad. Spend it in chat or through an OpenAI-compatible API.` },
     ],
   }),
   component: Index,
@@ -97,17 +98,7 @@ function Index() {
   }, []);
 
   // Open survey on first visit; CTA also opens it.
-  useEffect(() => {
-    try {
-      const seen = localStorage.getItem(SURVEY_SEEN_KEY);
-      const done = localStorage.getItem(SURVEY_KEY);
-      if (!seen && !done) {
-        const t = setTimeout(() => setSurveyOpen(true), 350);
-        return () => clearTimeout(t);
-      }
-    } catch {}
-    return;
-  }, []);
+  // The survey used to pop up 350ms after load, before anyone knew what Videotron was. It now only opens on request.
 
   const answer = useCallback((q: keyof Survey, value: string) => {
     setSurvey((s) => {
@@ -172,33 +163,38 @@ function Index() {
       <SiteHeader tokens={signedIn ? tokens : null} />
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-5 py-8 sm:py-12">
-        <div className="mb-4 flex items-center justify-between eyebrow">
-          <span>Verified attention</span>
-          <span>No card</span>
-        </div>
-
-        <Aperture open={apertureOpen} onOpen={openAperture} rewardLabel={rewardLabel} />
-
-        <div className="mt-6 flex flex-col gap-4 sm:mt-8 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-3">
-            <p className="max-w-md text-[14px] leading-6 text-foreground/85">
-              Watch verified tech ads. Earn {rewardLabel} each. Spend it on Opus, GPT-6, and the API.
+        <div className="grid items-center gap-8 md:grid-cols-[1.1fr_1fr] md:gap-12">
+          <div>
+            <p className="eyebrow text-primary">Watch tech videos / earn AI credit</p>
+            <h1 className="mt-4 font-display text-[clamp(2.2rem,6vw,3.9rem)] font-semibold leading-[1.02] tracking-[-0.02em]">
+              Watch a short tech video.<br />Get AI credit for it.
+            </h1>
+            <p className="mt-5 max-w-lg text-[16px] leading-7 text-foreground/80">
+              Every verified video adds {rewardLabel} to your balance. Spend it on AI models in chat or through an OpenAI-compatible API. It's credit for AI usage, not withdrawable cash, and we say so up front.
             </p>
-            <Button
-              variant="hero"
-              size="lg"
-              className="h-12 w-full px-8 sm:w-fit"
-              onClick={() => { openAperture(); setSurveyOpen(true); setStep(0); }}
-            >
-              Start watching
-            </Button>
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button variant="hero" size="lg" className="h-12 w-full px-8 sm:w-fit" onClick={goWatch}>
+                {signedIn ? "Keep watching" : `Start with ${formatUsd(SIGNUP_BONUS_TOKENS)} free`}
+              </Button>
+              <a href="#how" className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground">How it works ↓</a>
+            </div>
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1 eyebrow">
+              <span>No card</span><span>Discord or Google</span><span>One account per person</span>
+            </div>
           </div>
-          <div className="flex items-center gap-5 eyebrow">
-            <span>Discord + Google</span>
-            <span>USD only</span>
+          <div className="mx-auto w-full max-w-md md:max-w-none">
+            <Aperture open={apertureOpen} onOpen={openAperture} rewardLabel={rewardLabel} />
           </div>
         </div>
       </main>
+
+      <div id="how" className="mx-auto w-full max-w-5xl px-5">
+        <HowItWorks />
+        <PlainTruth />
+        <LiveProof />
+        <Maker />
+        <Faq />
+      </div>
 
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-5xl flex-col gap-3 px-5 py-5 eyebrow sm:flex-row sm:items-center sm:justify-between">
@@ -207,6 +203,7 @@ function Index() {
             <Link to="/watch" className="hover:text-foreground">Watch</Link>
             <Link to="/chat" className="hover:text-foreground">Chat</Link>
             <Link to="/docs" className="hover:text-foreground">Docs</Link>
+            <Link to="/about" className="hover:text-foreground">About</Link>
           </div>
         </div>
       </footer>
