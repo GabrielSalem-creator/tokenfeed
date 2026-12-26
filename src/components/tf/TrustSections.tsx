@@ -89,14 +89,15 @@ export function LiveProof() {
 }
 
 export function Maker() {
-  const hasPerson = BRAND.founderName && BRAND.founderStory;
+  // Hidden until real facts are supplied: a generic "built in the open" with no name or contact is itself an unbacked claim.
+  if (!BRAND.founderName || !BRAND.founderStory) return null;
   return (
-    <Section eyebrow="Who's behind this" title={hasPerson ? `Built by ${BRAND.founderName}.` : "Built by one person, in the open."}>
+    <Section eyebrow="Who's behind this" title={`Built by ${BRAND.founderName}.`}>
       <div className="panel flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8">
         {BRAND.founderPhotoUrl && <img src={BRAND.founderPhotoUrl} alt={BRAND.founderName} className="h-24 w-24 shrink-0 object-cover" loading="lazy" />}
         <div className="max-w-xl">
           {BRAND.founderRole && <p className="eyebrow">{BRAND.founderRole}</p>}
-          <p className="mt-2 text-[15px] leading-7">{BRAND.founderStory || "Videotron is an independent project. You can talk to the person who runs it directly."}</p>
+          <p className="mt-2 text-[15px] leading-7">{BRAND.founderStory}</p>
           <div className="mt-5 flex flex-wrap gap-2.5">
             <a className="inline-flex h-10 items-center border border-border px-4 font-mono text-[10px] uppercase tracking-[0.16em] hover:bg-secondary" href={`https://x.com/${BRAND.xHandle}`} target="_blank" rel="noopener noreferrer">@{BRAND.xHandle} on X</a>
             {BRAND.discordInviteUrl && <a className="inline-flex h-10 items-center border border-border px-4 font-mono text-[10px] uppercase tracking-[0.16em] hover:bg-secondary" href={BRAND.discordInviteUrl} target="_blank" rel="noopener noreferrer">Join the Discord</a>}

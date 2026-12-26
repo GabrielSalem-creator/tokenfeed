@@ -216,7 +216,7 @@ export function AnalyticsPanel() {
       </Card>
 
       <Card title="Economics" sub="What watching pays versus what using the product costs. This is where retention is won or lost.">
-        {(() => { const e = d.economics as any; return (
+        {(() => { const e = d.economics as any; if (!e) return <p className="text-sm text-muted-foreground">Economics appears once the database worker is deployed with the latest version.</p>; return (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="Pay per ad" value={`$${e.rewardUsd.toFixed(2)}`} />

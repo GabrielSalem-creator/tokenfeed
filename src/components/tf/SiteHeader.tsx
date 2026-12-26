@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { fetchMe, signOut } from "@/lib/auth-client";
 import { Logo } from "./Logo";
+import { ThemeToggle } from "./ThemeToggle";
 import { formatUsd } from "@/lib/money";
 
 export function SiteHeader({ credits, tokens }: { credits?: number | null; tokens?: number | null }) {
@@ -30,6 +31,7 @@ export function SiteHeader({ credits, tokens }: { credits?: number | null; token
             <Link to="/docs" className={link} activeProps={active}>Docs</Link>
           </nav>
           <div className="flex shrink-0 items-center gap-2">
+            <ThemeToggle />
             {value !== null && (
               <Link
                 to="/dashboard"
