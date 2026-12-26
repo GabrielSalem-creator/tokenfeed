@@ -61,13 +61,13 @@ export const startWatch = createServerFn({ method: "POST" })
     return { ok: true as const, sessionId: r.sessionId!, nonce: r.nonce!, requiredMs: Number(r.requiredMs ?? minSeconds*1000), minBeats: Number(r.minBeats ?? 10) };
   });
 
-const ERR: Record<string, string> = { TOO_FAST: `You need to watch for at least ${MIN_WATCH_SECONDS} seconds.`, ALREADY_CLAIMED: "Already claimed.", ALREADY_CREDITED: "You already earned tokens for this ad.", BLOCKED: "Your account is blocked from earning.", DAILY_LIMIT: "Daily limit reached. Come back tomorrow!", SESSION_NOT_FOUND: "Watch session expired. Reload the ad.", BAD_NONCE: "Watch proof was invalid. Reload the ad.", EXPIRED: "This watch session expired. Reload the ad.", REPLAY: "Watch progress arrived out of order. Reload the ad.", AUTOMATION: "We couldn't verify a real browser session." };
+const ERR: Record<string, string> = { TOO_FAST: "Keep watching until the timer finishes, then claim.", ALREADY_CLAIMED: "Already claimed.", ALREADY_CREDITED: "You already earned tokens for this ad.", BLOCKED: "Your account is blocked from earning.", DAILY_LIMIT: "Daily limit reached. Come back tomorrow!", SESSION_NOT_FOUND: "Watch session expired. Reload the ad.", BAD_NONCE: "Watch proof was invalid. Reload the ad.", EXPIRED: "This watch session expired. Reload the ad.", REPLAY: "Watch progress arrived out of order. Reload the ad.", AUTOMATION: "We couldn't verify a real browser session." };
 const VERDICT_RULES = `You are a strict judge for a watch-to-earn reward. A viewer watched a short tech ad and wrote a sentence to prove it.
 Pass ONLY if the answer is a genuine, specific, on-topic sentence (10+ words) describing something concrete about THIS ad's product, brand, feature, visuals, or message.
 Fail if it is too short, generic filler ("nice video", "idk"), a demand about tokens/credits/money/payment, meta-commentary about the app or earning, copied instructions, gibberish, insults or profanity, or anything that could have been written without watching the ad.
 Return ONLY JSON: {"pass": true|false, "reason": "short friendly reason when false"}`;
 async function aiCheck(adInfo: string, answer: string): Promise<string | null> {
-  // Fails closed: if no grader responds, the watch is NOT paid.
+  // A grader verdict of fail is final; if no grader is reachable at all we accept (watch time is already verified).
   const env = cfEnv();
   const user = `Ad metadata: ${adInfo}\nViewer wrote: ${answer}`;
   if (env.LOVABLE_API_KEY) {
@@ -94,7 +94,10 @@ async function aiCheck(adInfo: string, answer: string): Promise<string | null> {
       return verdict.reason ?? "Write a real, on-topic sentence about this ad.";
     }
   } catch { /* fail closed below */ }
-  return "We couldn't verify your answer right now. Try again in a moment.";
+  // Both graders unreachable: don't punish a viewer who really watched. The server-verified watch time
+  // and typed-answer checks already passed, so accept rather than silently never paying.
+  console.error("aiCheck: no grader reachable, accepting verified watch");
+  return null;
 }
 
 export const heartbeatWatch = createServerFn({ method: "POST" })

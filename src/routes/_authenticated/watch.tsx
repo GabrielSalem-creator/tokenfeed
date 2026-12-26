@@ -111,13 +111,20 @@ function Watch() {
         const r: any = await beatFn({ data: { sessionId: session.id, nonce: session.nonce, seq: seq.current, visible: document.visibilityState === 'visible', focused: document.hasFocus(), playing: document.visibilityState === 'visible', interactions: interactions.current, signals: browserSignals() as any } });
         if (!alive) return;
         if (r.ok) { setVerifiedMs(Number(r.watchedMs ?? 0)); if (r.completed) setPhase('answer'); }
-        else if (String(r.error || '').toLowerCase().includes('automation') || String(r.error || '').toLowerCase().includes('blocked')) setBlocked(r.error);
+        else {
+          const e = String(r.error || '').toLowerCase();
+          if (e.includes('automation') || e.includes('blocked')) setBlocked(r.error);
+          else if (e.includes('reload') || e.includes('expired')) {
+            if (e.includes('out of order')) return; // harmless race between overlapping beats
+            toast.error(r.error); startedFor.current = ""; setSession(null); beginSession(ad!.id, adDurationSec);
+          }
+        }
       } catch {}
     };
     tick();
     const t = setInterval(tick, 5000);
     return () => { alive = false; clearInterval(t); };
-  }, [session, phase, beatFn]);
+  }, [session, phase, beatFn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // local display timer only; server-verified progress unlocks claim
   useEffect(() => {
@@ -210,11 +217,13 @@ function Watch() {
                       <p className="mt-1 text-[12px] text-[#8ea5b8]">Describe the product in your own words. Typing only.</p>
                       <textarea
                         autoFocus value={text} maxLength={600} rows={4}
-                        onChange={(e) => setText(e.target.value)}
-                        onBeforeInput={(e) => {
+                        onChange={(e) => {
                           const ne = e.nativeEvent as InputEvent;
-                          if (ne.inputType === "insertFromPaste" || ne.inputType === "insertFromDrop") { e.preventDefault(); toast("Type it yourself — pasting is off here"); return; }
-                          typed.current += (ne.data ?? "").length || 1;
+                          const t = ne.inputType ?? "";
+                          if (t === "insertFromPaste" || t === "insertFromDrop") { toast("Type it yourself — pasting is off here"); return; }
+                          const grew = e.target.value.length - text.length;
+                          if (grew > 0) typed.current += grew;
+                          setText(e.target.value);
                         }}
                         onPaste={(e) => { e.preventDefault(); toast("Type it yourself — pasting is off here"); }}
                         onDrop={(e) => e.preventDefault()}

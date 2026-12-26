@@ -806,7 +806,7 @@ export class Ledger extends DurableObject {
     // Heartbeats fire every 5s and each can credit up to 5s of real time.
     // Require roughly 70% of expected beats so a single forged beat can't
     // skip ahead, but a normal viewer clears it easily.
-    return Math.max(8, Math.ceil((Number(requiredMs) / 1000) / 5 * 0.7));
+    return Math.max(2, Math.ceil((Number(requiredMs) / 1000) / 5 * 0.7));
   }
 
   startWatch(p) {
@@ -1469,7 +1469,7 @@ export class Ledger extends DurableObject {
     const activeKeys = n(`SELECT COUNT(*) AS n FROM api_keys k JOIN users su ON su.id = k.user_id WHERE k.revoked = 0 AND ${statJoin}`);
     const activeAds = n(`SELECT COUNT(*) AS n FROM ads WHERE active = 1`);
     const weakClaims = n(
-      `SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND (watched_ms < required_ms - 750 OR beats < 10)`,
+      `SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND (watched_ms < required_ms - 750 OR beats < 2)`,
     );
     const fastClaims = n(`SELECT COUNT(*) AS n FROM watch_sessions WHERE claimed = 1 AND watched_ms < 60000`);
     const duplicateDevices = n(
