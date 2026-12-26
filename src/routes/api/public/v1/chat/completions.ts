@@ -4,6 +4,7 @@ import {
   billableTokens,
   resolveModelId,
   messagesToPrompt,
+  estimateTokens,
   reserveTokensForModel,
   tokenCostForModel,
   modelUnlockProgress,
@@ -195,6 +196,35 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         };
 
         try {
+          if (model.provider === "alwaysllm") {
+            const { alwaysllmAsk } = await import("@/lib/api/alwaysllm.server");
+            let result: { answer: string; provider: string; proxy: string | null };
+            try {
+              result = await alwaysllmAsk({ prompt, model: model.gateway, mode: "best" });
+            } catch (e) {
+              await refund();
+              logEvent("provider_error", `alwaysllm failed for ${modelId}: ${String((e as Error)?.message ?? e)}`);
+              return await callOpenCode((model as any).fallback || "opencode/big-pickle");
+            }
+            const usage = {
+              prompt_tokens: Math.max(1, Math.ceil(prompt.length / 4)),
+              completion_tokens: Math.max(1, estimateTokens(result.answer)),
+            };
+            const billed = await record(usage);
+            const remainingAfter = await freshBalance();
+            if (body.stream) {
+              const sse = sseChunk(responseId, created, modelId, { role: "assistant", content: result.answer })
+                + sseChunk(responseId, created, modelId, {}, "stop") + "data: [DONE]\n\n";
+              return new Response(sse, { headers: { ...CORS, "x-request-id": responseMeta.request_id, "x-alwaysllm-provider": result.provider, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter), "x-videotron-cost-usd": String(usdFromTokens(billed)), "x-videotron-remaining-usd": String(usdFromTokens(remainingAfter)) } });
+            }
+            return json({
+              id: responseId, object: "chat.completion", created, model: modelId,
+              choices: [{ index: 0, message: { role: "assistant", content: result.answer }, finish_reason: "stop" }],
+              usage: { ...usage, total_tokens: usage.prompt_tokens + usage.completion_tokens },
+              videotron: { ...responseMeta, cost_tokens: billed, cost_usd: usdFromTokens(billed), remaining_tokens: remainingAfter, remaining_usd: usdFromTokens(remainingAfter), upstream_model: result.provider, alwaysllm_proxy: result.proxy },
+            }, 200, { "x-request-id": responseMeta.request_id, "x-alwaysllm-provider": result.provider, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(remainingAfter), "x-videotron-cost-usd": String(usdFromTokens(billed)), "x-videotron-remaining-usd": String(usdFromTokens(remainingAfter)) });
+          }
+
           if (model.provider === "opencode") return await callOpenCode(model.gateway);
 
           // Hosted Lovable gateway first; fall back to OpenCode if missing/fails.

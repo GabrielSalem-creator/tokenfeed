@@ -319,6 +319,35 @@ export const Route = createFileRoute("/api/internal/selftest")({
               assert(body?.choices?.[0]?.message?.content, "public API returned no completion");
               return `${body?.videotron?.cost_tokens ?? "?"} TK via Bearer key`;
             });
+
+            await run("alwaysllm API answers from keyless provider mesh", async () => {
+              const alwaysKey = `vt_live_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomUUID().replace(/-/g, "")}`.slice(0, 56);
+              await db("createKey", {
+                userId, name: "selftest-alwaysllm", keyHash: await sha256(alwaysKey), prefix: alwaysKey.slice(0, 18),
+              });
+              const { Route: AlwaysRoute } = await import("@/routes/api/public/v1/alwaysllm");
+              const request = new Request(`${url.origin}/api/public/v1/alwaysllm`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${alwaysKey}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ prompt: "Say exactly ALWAYSLLM_OK", mode: "fast", model: "claude-opus-5-5" }),
+              });
+              const post = (AlwaysRoute.options.server as any)?.handlers?.POST;
+              assert(typeof post === "function", "alwaysllm handler missing");
+              const res = await post({ request });
+              const raw = await res.text();
+              let body: any = null;
+              try { body = JSON.parse(raw); } catch { /* report raw below */ }
+              assert(res.status === 200, `${res.status}: ${raw.slice(0, 200)}`);
+              assert(body?.answer && body?.provider, "alwaysllm returned no answer");
+              return `${body.provider} answered`;
+            });
+
+            await run("alwaysllm quality lane verifies identity and answers", async () => {
+              const { alwaysllmAsk } = await import("@/lib/api/alwaysllm.server");
+              const r = await alwaysllmAsk({ prompt: "Say exactly ALWAYSLLM_BEST_OK", mode: "best", model: "claude-opus-5-5" });
+              assert(r.answer && r.provider, "quality lane returned no answer");
+              return `${r.provider} answered`;
+            });
           }
         } catch (e) {
           steps.push({ name: "setup", ok: false, ms: 0, detail: e instanceof Error ? e.message : String(e) });

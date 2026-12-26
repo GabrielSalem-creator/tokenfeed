@@ -30,6 +30,7 @@ import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api/auth/goo
 import { Route as ApiAuthGoogleStartRouteImport } from './routes/api/auth/google/start'
 import { Route as ApiInternalAgentTickRouteImport } from './routes/api/internal/agent/tick'
 import { Route as ApiPublicV1AccountRouteImport } from './routes/api/public/v1/account'
+import { Route as ApiPublicV1AlwaysllmRouteImport } from './routes/api/public/v1/alwaysllm'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
 import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat/completions'
 
@@ -137,6 +138,11 @@ const ApiPublicV1AccountRoute = ApiPublicV1AccountRouteImport.update({
   path: '/api/public/v1/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1AlwaysllmRoute = ApiPublicV1AlwaysllmRouteImport.update({
+  id: '/api/public/v1/alwaysllm',
+  path: '/api/public/v1/alwaysllm',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
   id: '/api/public/v1/models',
   path: '/api/public/v1/models',
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
   '/api/public/v1/account': typeof ApiPublicV1AccountRoute
+  '/api/public/v1/alwaysllm': typeof ApiPublicV1AlwaysllmRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
 }
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
   '/api/public/v1/account': typeof ApiPublicV1AccountRoute
+  '/api/public/v1/alwaysllm': typeof ApiPublicV1AlwaysllmRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
 }
@@ -220,6 +228,7 @@ export interface FileRoutesById {
   '/api/auth/google/start': typeof ApiAuthGoogleStartRoute
   '/api/internal/agent/tick': typeof ApiInternalAgentTickRoute
   '/api/public/v1/account': typeof ApiPublicV1AccountRoute
+  '/api/public/v1/alwaysllm': typeof ApiPublicV1AlwaysllmRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
 }
@@ -246,6 +255,7 @@ export interface FileRouteTypes {
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
     | '/api/public/v1/account'
+    | '/api/public/v1/alwaysllm'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
     | '/api/public/v1/account'
+    | '/api/public/v1/alwaysllm'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
   id:
@@ -295,6 +306,7 @@ export interface FileRouteTypes {
     | '/api/auth/google/start'
     | '/api/internal/agent/tick'
     | '/api/public/v1/account'
+    | '/api/public/v1/alwaysllm'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
   fileRoutesById: FileRoutesById
@@ -316,6 +328,7 @@ export interface RootRouteChildren {
   ApiAuthGoogleStartRoute: typeof ApiAuthGoogleStartRoute
   ApiInternalAgentTickRoute: typeof ApiInternalAgentTickRoute
   ApiPublicV1AccountRoute: typeof ApiPublicV1AccountRoute
+  ApiPublicV1AlwaysllmRoute: typeof ApiPublicV1AlwaysllmRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
   ApiPublicV1ChatCompletionsRoute: typeof ApiPublicV1ChatCompletionsRoute
 }
@@ -469,6 +482,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/alwaysllm': {
+      id: '/api/public/v1/alwaysllm'
+      path: '/api/public/v1/alwaysllm'
+      fullPath: '/api/public/v1/alwaysllm'
+      preLoaderRoute: typeof ApiPublicV1AlwaysllmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/models': {
       id: '/api/public/v1/models'
       path: '/api/public/v1/models'
@@ -522,6 +542,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthGoogleStartRoute: ApiAuthGoogleStartRoute,
   ApiInternalAgentTickRoute: ApiInternalAgentTickRoute,
   ApiPublicV1AccountRoute: ApiPublicV1AccountRoute,
+  ApiPublicV1AlwaysllmRoute: ApiPublicV1AlwaysllmRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
   ApiPublicV1ChatCompletionsRoute: ApiPublicV1ChatCompletionsRoute,
 }

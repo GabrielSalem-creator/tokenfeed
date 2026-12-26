@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.middleware";
 import { cfEnv, db } from "@/lib/api/cf.server";
-import { billableTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
+import { billableTokens, estimateTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 
 const Msg = z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1).max(12000) });
 
@@ -111,6 +111,22 @@ export const chatCompletion = createServerFn({ method: "POST" })
           return { ok: true as const, text: String(j?.choices?.[0]?.message?.content ?? ""), model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
         }
         // fall through to the OpenCode fallback
+      }
+
+      if (model.provider === "alwaysllm") {
+        const { alwaysllmAsk } = await import("./alwaysllm.server");
+        let answer: string;
+        try {
+          answer = (await alwaysllmAsk({ prompt, model: model.gateway, mode: "best" })).answer;
+        } catch {
+          await refund();
+          return { ok: false as const, error: "Model is busy or unavailable. Try again.", remainingTokens: await freshCredits() };
+        }
+        const billed = await settle({
+          prompt_tokens: Math.max(1, Math.ceil(prompt.length / 4)),
+          completion_tokens: Math.max(1, estimateTokens(answer)),
+        });
+        return { ok: true as const, text: answer, model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
       }
 
       const gateway = model.provider === "opencode" ? model.gateway : ((model as any).fallback || "opencode/big-pickle");

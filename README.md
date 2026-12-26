@@ -114,6 +114,32 @@ Legacy `tf_live_` keys and `tokenfeed-*` model IDs keep working. New keys use
 the `vt_live_` prefix and new models use `videotron-*`. `GET /api/health`
 reports database connectivity and ad counts.
 
+### alwaysllm API
+
+`alwaysllm.py` (verbatim, keyless 9-provider mesh) and `alwaysllm_server.py`
+(HTTP wrapper around the exact script) live at the repo root. The Worker
+implements the same mesh in `src/lib/api/alwaysllm.server.ts`:
+
+```sh
+# Script JSON answer shape
+curl https://www.videotron.dev/api/public/v1/alwaysllm \
+  -H "Authorization: Bearer vt_live_..." -H "Content-Type: application/json" \
+  -d '{"prompt":"explain quicksort","model":"claude-opus-5-5","mode":"best"}'
+
+# OpenAI-compatible messages shape
+curl https://www.videotron.dev/api/public/v1/alwaysllm \
+  -H "Authorization: Bearer vt_live_..." -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","content":"hi"}],"mode":"fast"}'
+
+curl "https://www.videotron.dev/api/public/v1/alwaysllm?info=rank"
+curl "https://www.videotron.dev/api/public/v1/alwaysllm?info=stats"
+curl "https://www.videotron.dev/api/public/v1/alwaysllm?info=models"
+```
+
+Set the `ALWAYSLLM_URL` secret to delegate the Worker implementation to a
+running `alwaysllm_server.py` (so the exact Python script handles every call).
+The five locked premium models use this mesh once unlocked.
+
 ## Admin
 
 `gsal4066@gmail.com` (or anything in `ADMIN_EMAILS`) sees `/admin`: users,

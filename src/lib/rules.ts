@@ -26,7 +26,7 @@ export function modelUnlockProgress(invitedCount: number, adsWatched: number) {
   };
 }
 
-export type ModelProvider = "lovable" | "opencode";
+export type ModelProvider = "lovable" | "opencode" | "alwaysllm";
 type ModelDef = {
   gateway: string;
   /** Multiplier over measured prompt+completion tokens (1 = 1:1). */
@@ -52,11 +52,11 @@ export const MODELS = {
   "videotron-lite": { gateway: "google/gemini-3.1-flash-lite", fallback: "opencode/flint-v1.1-free", multiplier: 1, label: "Lite", desc: "Cheapest, high-volume tasks", provider: "lovable" },
   "videotron-pro": { gateway: "google/gemini-3.1-pro-preview", fallback: "opencode/big-pickle", multiplier: 10, label: "Pro", desc: "Hard reasoning and code", provider: "lovable" },
   "videotron-gpt": { gateway: "openai/gpt-6.3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6", desc: "OpenAI GPT-6.3 Astra", provider: "lovable" },
-  "videotron-opus-5.6": { gateway: "anthropic/claude-opus-5-6", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus 5.6", desc: "Anthropic Claude Opus 5.6", provider: "lovable", locked: true },
-  "videotron-claude-opus-5.6": { gateway: "anthropic/claude-opus-5-6", fallback: "opencode/big-pickle", multiplier: 12, label: "Claude Opus 5.6", desc: "Anthropic Claude Opus 5.6", provider: "lovable", locked: true },
-  "videotron-gpt-6.3-astra": { gateway: "openai/gpt-6.3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6.3 Astra", desc: "OpenAI GPT-6.3 Astra", provider: "lovable", locked: true },
-  "videotron-gemini-4-neon": { gateway: "google/gemini-4-neon", fallback: "opencode/big-pickle", multiplier: 1, label: "Gemini 4 Neon", desc: "Google Gemini 4 Neon", provider: "lovable", locked: true },
-  "videotron-carbon": { gateway: "carbon/carbon-llama-3.1", fallback: "opencode/big-pickle", multiplier: 1, label: "Carbon", desc: "Carbon AI model", provider: "lovable", locked: true },
+  "videotron-opus-5.6": { gateway: "claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus 5.6", desc: "Claude Opus via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
+  "videotron-claude-opus-5.6": { gateway: "claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Claude Opus 5.6", desc: "Claude Opus via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
+  "videotron-gpt-6.3-astra": { gateway: "gpt-6-3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6.3 Astra", desc: "GPT-6.3 Astra via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
+  "videotron-gemini-4-neon": { gateway: "gemini-4-neon", fallback: "opencode/big-pickle", multiplier: 1, label: "Gemini 4 Neon", desc: "Gemini 4 Neon via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
+  "videotron-carbon": { gateway: "gemini-4-carbon", fallback: "opencode/big-pickle", multiplier: 1, label: "Carbon", desc: "Carbon via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
   "videotron-opus": { gateway: "anthropic/claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus", desc: "Anthropic Claude Opus 5.5", provider: "lovable" },
   "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
   "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },

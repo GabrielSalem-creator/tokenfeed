@@ -243,6 +243,54 @@ export class Ledger extends DurableObject {
       nowIso(),
     );
   }
+  /** Persistent state for the alwaysllm provider mesh (identity, health, proxy pool). */
+  alwaysllmState() {
+    try { return JSON.parse(this.setting("alwaysllm_state", "{}")); } catch { return {}; }
+  }
+  alwaysllmStatePatch(p) {
+    const patch = p?.patch && typeof p.patch === "object" ? p.patch : {};
+    return this.tx(() => {
+      const s = this.alwaysllmState();
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === "health") continue;
+        if (v === null) delete s[k];
+        else s[k] = v;
+      }
+      this.setSetting("alwaysllm_state", JSON.stringify(s));
+      return { ok: true };
+    });
+  }
+  alwaysllmHealthBump(p) {
+    const name = String(p?.name ?? "");
+    if (!name) return { ok: false };
+    return this.tx(() => {
+      const s = this.alwaysllmState();
+      s.health = s.health && typeof s.health === "object" ? s.health : {};
+      const h = s.health[name] ?? { ok: 0, fail: 0, p50: null };
+      if (p.ok) {
+        h.ok = Number(h.ok ?? 0) + 1;
+        if (typeof p.dt === "number") h.p50 = Math.round(p.dt * 100) / 100;
+      } else {
+        h.fail = Number(h.fail ?? 0) + 1;
+      }
+      s.health[name] = h;
+      this.setSetting("alwaysllm_state", JSON.stringify(s));
+      return { ok: true, health: h };
+    });
+  }
+  alwaysllmDropProxy(p) {
+    const proxy = String(p?.proxy ?? "");
+    if (!proxy) return { ok: true };
+    return this.tx(() => {
+      const s = this.alwaysllmState();
+      const lst = s.proxies?.list;
+      if (Array.isArray(lst)) {
+        s.proxies.list = lst.filter((x) => x !== proxy);
+        this.setSetting("alwaysllm_state", JSON.stringify(s));
+      }
+      return { ok: true };
+    });
+  }
   userById(id) {
     return this.one(`SELECT * FROM users WHERE id = ?`, id);
   }
@@ -1826,6 +1874,10 @@ export class Ledger extends DurableObject {
       case "selftestClaimReward": return this.selftestClaimReward(p);
       case "selftestInvite": return this.selftestInvite();
       case "selftestFinish": return this.selftestFinish(p);
+      case "alwaysllmState": return this.alwaysllmState();
+      case "alwaysllmStatePatch": return this.alwaysllmStatePatch(p);
+      case "alwaysllmHealthBump": return this.alwaysllmHealthBump(p);
+      case "alwaysllmDropProxy": return this.alwaysllmDropProxy(p);
       case "stats": return this.seats();
       case "settings": return {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
