@@ -226,7 +226,7 @@ export const adjustTokens = adjustCredits;
 export type AdminAnalytics = {
   windowDays: number;
   generatedAt: string;
-  overview: any; series: any; funnels: any; cohorts: any; avgRet: any; segments: any; watch: any; api: any; audience: any; traffic: any;
+  overview: any; series: any; funnels: any; cohorts: any; avgRet: any; segments: any; watch: any; api: any; audience: any; traffic: any; economics: any;
   insights: { severity: "high" | "medium" | "info"; area: string; title: string; evidence: string; fix: string }[];
   users: { id: string; segment: string; inactiveDays: number; starts: number; completes: number; claims: number; apiCalls: number; daysActive: number; device: string; source: string }[];
 };

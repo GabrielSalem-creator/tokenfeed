@@ -120,4 +120,15 @@ describe("admin analytics (real ledger, seeded users)", () => {
     expect(res.api.discordJoin.reasons[0].reason).toContain("50013");
     expect(res.insights.some((i: any) => /Auto-add to the Discord server is failing/.test(i.title))).toBe(true);
   });
+
+  it("economics: flags bonus burned on a single call and the ads-per-message ratio", async () => {
+    for (let i = 0; i < 4; i++) {
+      const u = user({});
+      L.run(`INSERT INTO api_usage (id, user_id, key_id, model, cost, created_at, refunded) VALUES (?, ?, NULL, 'videotron-opus', 8100, ?, 0)`, `bb${i}`, u, ago(1));
+    }
+    const res = await L.handle("adminAnalytics", { days: 30 });
+    expect(res.economics.bonusBurners).toBe(4);
+    expect(res.economics.adsPerMedianCall).toBeGreaterThan(3);
+    expect(res.insights.some((i: any) => /ONE call/.test(i.title))).toBe(true);
+  });
 });

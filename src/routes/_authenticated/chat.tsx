@@ -5,11 +5,15 @@ import { useSuspenseQuery, queryOptions, useQueryClient } from "@tanstack/react-
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MODELS, reserveTokensForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
+import { Link } from "@tanstack/react-router";
+import { track } from "@/lib/track";
+import { REWARD_TOKENS_PER_AD, tokenCostForModel, MODELS, reserveTokensForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 import { getDashboard } from "@/lib/api/platform.functions";
 import { chatCompletion } from "@/lib/api/chat.functions";
 import { formatUsd } from "@/lib/money";
 
+/** A typical short exchange is about 1,200 tokens; express its price in ads so people can plan. */
+const adsPerMessage = (id: keyof typeof MODELS) => Math.max(0.1, Math.round((tokenCostForModel(id, 1200) / REWARD_TOKENS_PER_AD) * 10) / 10);
 const dq = (fn: () => ReturnType<typeof getDashboard>) => queryOptions({ queryKey: ["dashboard"], queryFn: () => fn() });
 export const Route = createFileRoute("/_authenticated/chat")({
   head: () => ({ meta: [{ title: "Chat — Videotron" }, { name: "description", content: "Chat with AI models using your Videotron balance." }] }),
@@ -25,6 +29,7 @@ function ChatPage() {
   const qc = useQueryClient();
   const sendFn = useServerFn(chatCompletion);
   const [model, setModel] = useState("big-pickle");
+  const [short, setShort] = useState<{ need: number; have: number } | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [lastCost, setLastCost] = useState<number | null>(null);
@@ -42,7 +47,16 @@ function ChatPage() {
     const r: any = await sendFn({ data: { model, messages: next.slice(-20) } });
     setBusy(false);
     void qc.invalidateQueries({ queryKey: ["dashboard"] });
-    if (!r.ok) { setMsgs((m) => [...m, { role: "assistant", content: `Error: ${r.error}` }]); return; }
+    if (!r.ok) {
+      if (typeof r.requiredTokens === "number" && typeof r.balanceTokens === "number") {
+        setShort({ need: r.requiredTokens, have: r.balanceTokens });
+        track("out_of_credit_seen", { via: "chat", model, need: r.requiredTokens, have: r.balanceTokens });
+        setMsgs((m) => m.slice(0, -1)); setInput(text);
+        return;
+      }
+      setMsgs((m) => [...m, { role: "assistant", content: `Error: ${r.error}` }]); return;
+    }
+    setShort(null);
     const cost = Number(r.costTokens ?? 0);
     if (Number.isFinite(cost)) setLastCost(cost);
     setMsgs((m) => [...m, { role: "assistant", content: r.text || "(empty response)" }]);
@@ -64,7 +78,7 @@ function ChatPage() {
             <select id="model" className="mt-2 h-10 w-full rounded-[4px] border border-input bg-background px-3 font-mono text-xs outline-none focus:border-primary" value={model} onChange={(e) => setModel(e.target.value)}>
               {Object.entries(MODELS).map(([id, m]) => {
                 const isLocked = ("locked" in m && !!m.locked) && !gate.unlocked;
-                return <option key={id} value={id} disabled={isLocked}>{m.label} · {id} x{m.multiplier}{isLocked ? " [locked]" : ""}</option>;
+                return <option key={id} value={id} disabled={isLocked}>{m.label} · {id} · ~{adsPerMessage(id as keyof typeof MODELS)} ad/msg{isLocked ? " [locked]" : ""}</option>;
               })}
             </select>
             <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
@@ -89,6 +103,19 @@ function ChatPage() {
               <p className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-[#e4eef7]">{m.content}</p>
             </article>
           ))}
+          {short && (
+            <div className="mt-4 border border-signal/30 bg-[#0e171d] p-4">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-signal/80">Out of credit</p>
+              <p className="mt-2 text-[14px] leading-6 text-[#e4eef7]">
+                This message needs about {formatUsd(short.need)} and you have {formatUsd(short.have)}.
+                {" "}One video adds {formatUsd(REWARD_TOKENS_PER_AD)}: that is {Math.max(1, Math.ceil((short.need - short.have) / REWARD_TOKENS_PER_AD))} {Math.ceil((short.need - short.have) / REWARD_TOKENS_PER_AD) === 1 ? "video" : "videos"} until it goes through. Your message is kept.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <Link to="/watch" onClick={() => track("out_of_credit_click", { via: "chat", cta: "watch" })} className="inline-flex h-10 items-center bg-primary px-5 font-mono text-[11px] uppercase tracking-[0.14em] text-primary-foreground">Watch a video</Link>
+                {model !== "big-pickle" && <button className="font-mono text-[11px] uppercase tracking-[0.14em] text-signal underline" onClick={() => { setModel("big-pickle"); setShort(null); track("out_of_credit_click", { via: "chat", cta: "cheaper_model" }); }}>Try the cheapest model (~{adsPerMessage("big-pickle")} ad/msg)</button>}
+              </div>
+            </div>
+          )}
           {busy && <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-signal/70">Waiting for model...</p>}
         </div>
 

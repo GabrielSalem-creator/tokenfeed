@@ -215,6 +215,28 @@ export function AnalyticsPanel() {
         </div>
       </Card>
 
+      <Card title="Economics" sub="What watching pays versus what using the product costs. This is where retention is won or lost.">
+        {(() => { const e = d.economics as any; return (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Kpi label="Pay per ad" value={`$${e.rewardUsd.toFixed(2)}`} />
+              <Kpi label="Median call cost" value={`$${e.medianCallUsd.toFixed(2)}`} hint={`≈ ${e.adsPerMedianCall} ads`} tone={e.adsPerMedianCall >= 2 ? "bad" : "good"} />
+              <Kpi label="Burned bonus on 1 call" value={`${e.bonusBurners}/${e.firstCallUsers}`} hint={`${e.burnedAndWatched} then watched`} tone={e.firstCallUsers && e.bonusBurners / e.firstCallUsers >= 0.4 ? "bad" : undefined} />
+              <Kpi label="Credit outstanding" value={`$${e.liabilityUsd.toFixed(0)}`} hint={`top 5 hold ${e.top5SharePct}%`} />
+            </div>
+            <div className="grid gap-6 md:grid-cols-2">
+              <div><div className="eyebrow mb-2">Ads needed per call, by model</div>
+                <Bars rows={e.adsPerCall.map((m: any) => ({ label: m.model, value: m.adsNeeded, note: `$${m.medianUsd.toFixed(2)} · ${m.calls} calls` }))} fmt={(n) => `${n} ads`} tone="bg-hot" /></div>
+              <div><div className="eyebrow mb-2">Reward rate history</div>
+                <div className="space-y-1 text-sm">{e.rewardHistory.map((r: any) => <div key={r.first + r.usd} className="flex justify-between border-b border-border py-1"><span className="font-mono">${r.usd.toFixed(2)} / ad</span><span className="text-muted-foreground">{r.n} paid · {r.first}{r.last !== r.first ? ` → ${r.last}` : ""}</span></div>)}</div>
+                <div className="eyebrow mb-2 mt-5">Signups per day</div>
+                <Bars rows={e.signupSeries.map((x: any) => ({ label: x.day.slice(5), value: x.n }))} fmt={(n) => String(n)} />
+              </div>
+            </div>
+          </div>
+        ); })()}
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Earn funnel" sub={`Users who signed up in the last ${d.windowDays} days. Red = more than half lost at that step.`}><Funnel steps={(d.funnels as any).earn} /></Card>
         <Card title="Spend funnel (API)" sub="From signup to actually calling a model."><Funnel steps={(d.funnels as any).spend} />

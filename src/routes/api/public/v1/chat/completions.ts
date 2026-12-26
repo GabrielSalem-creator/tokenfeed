@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   MODELS,
   billableTokens,
+  REWARD_TOKENS_PER_AD,
   resolveModelId,
   messagesToPrompt,
   estimateTokens,
@@ -103,7 +104,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(body.messages as any).length / 4))));
         if (reservedCost < 1) {
           void trackServer(k.userId, "insufficient_balance", { via: "api", model: modelId });
-          return fail(402, `No balance available for this call. You have ${formatUsd(balance)}. A typical call uses about ${formatUsd(estimatedCost)}. Watch an ad or invite a friend to top up.`);
+          return fail(402, `No balance available for this call. You have ${formatUsd(balance)}. A typical call uses about ${formatUsd(estimatedCost)}. Each video at https://videotron.dev/watch adds ${formatUsd(REWARD_TOKENS_PER_AD)}, so ${Math.max(1, Math.ceil((estimatedCost - balance) / REWARD_TOKENS_PER_AD))} more would cover it.`);
         }
         const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {
           userId: k.userId, keyId: k.id, model: modelId, cost: reservedCost, requestId: requestId || null,

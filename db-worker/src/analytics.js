@@ -311,6 +311,43 @@ export function buildAnalytics(L, opts = {}) {
     linkedNotInServer: rows.filter((u) => u.discord && !u.inGuild).length,
   };
 
+
+  // ---------- Economics: is the price of using the product in line with what watching pays? ----------
+  const TOK_PER_USD = 10000;
+  const watchRows = L.q(`SELECT credits, created_at, user_id FROM credit_log WHERE kind = 'WATCH' ORDER BY created_at ASC`);
+  const rewardMap = new Map();
+  for (const r of watchRows) { const g = rewardMap.get(r.credits) ?? { tokens: r.credits, n: 0, first: r.created_at, last: r.created_at }; g.n++; g.last = r.created_at; rewardMap.set(r.credits, g); }
+  const rewardHistory = [...rewardMap.values()].map((g) => ({ usd: g.tokens / TOK_PER_USD, n: g.n, first: dayOf(g.first), last: dayOf(g.last) })).sort((a, b) => a.first.localeCompare(b.first));
+  const currentReward = watchRows.length ? watchRows[watchRows.length - 1].credits : 2500;
+  const callRows = L.q(`SELECT user_id, model, cost, created_at FROM api_usage WHERE refunded = 0 AND cost > 0 ORDER BY created_at ASC`);
+  const costs = callRows.map((u) => u.cost).sort((a, b) => a - b);
+  const medianCost = costs.length ? costs[Math.floor(costs.length / 2)] : 0;
+  const byModelCost = new Map();
+  for (const u of callRows) { const g = byModelCost.get(u.model) ?? []; g.push(u.cost); byModelCost.set(u.model, g); }
+  const adsPerCall = [...byModelCost].map(([model, arr]) => { arr.sort((a, b) => a - b); const med = arr[Math.floor(arr.length / 2)]; return { model, calls: arr.length, medianUsd: med / TOK_PER_USD, adsNeeded: Math.round((med / currentReward) * 10) / 10 }; }).sort((a, b) => b.calls - a.calls).slice(0, 8);
+  const firstCallByUser = new Map();
+  for (const u of callRows) if (!firstCallByUser.has(u.user_id)) firstCallByUser.set(u.user_id, u.cost);
+  const bonusTokens = Number(L.one(`SELECT COALESCE(MAX(credits),10000) AS n FROM credit_log WHERE kind = 'SIGNUP'`)?.n ?? 10000);
+  const firstCalls = [...firstCallByUser.values()];
+  const burners = firstCalls.filter((c) => c >= bonusTokens * 0.6).length;
+  const afterBurn = rows.filter((u) => firstCallByUser.has(u.id) && firstCallByUser.get(u.id) >= bonusTokens * 0.6);
+  const burnedAndWatched = afterBurn.filter((u) => u.completes > 0 || u.claims > 0).length;
+  const sortedBal = rows.filter((u) => !u.isTest).map((u) => ({ id: u.id, credits: u.credits })).sort((a, b) => b.credits - a.credits);
+  const totalBal = sortedBal.reduce((a, b) => a + b.credits, 0);
+  const top5 = sortedBal.slice(0, 5).reduce((a, b) => a + b.credits, 0);
+  const idleBonus = rows.filter((u) => u.credits >= bonusTokens && !u.apiCalls && !u.claims && !u.completes).length;
+  const signupDays = new Map();
+  for (const u of rows) inc(signupDays, dayOf(u.created_at));
+  const signupSeries = [...signupDays].sort((a, b) => a[0].localeCompare(b[0])).slice(-14).map(([day, n]) => ({ day, n }));
+  const peakDay = [...signupDays].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  const economics = {
+    rewardUsd: currentReward / TOK_PER_USD, bonusUsd: bonusTokens / TOK_PER_USD, medianCallUsd: medianCost / TOK_PER_USD,
+    adsPerMedianCall: currentReward ? Math.round((medianCost / currentReward) * 10) / 10 : 0,
+    rewardHistory, adsPerCall, firstCallUsers: firstCalls.length, bonusBurners: burners, burnedAndWatched,
+    liabilityUsd: totalBal / TOK_PER_USD, top5SharePct: totalBal ? Math.round((top5 / totalBal) * 100) : 0, idleBonusUsers: idleBonus,
+    signupSeries, peakDay: { day: peakDay[0], n: peakDay[1] }, peakShare: pct(peakDay[1], rows.length),
+  };
+
   // ---------- Audience ----------
   const dim = (keyFn) => {
     const m = new Map();
@@ -386,12 +423,18 @@ export function buildAnalytics(L, opts = {}) {
   if (traffic.authErrors.length && traffic.authErrors.reduce((a, r) => a + r.n, 0) >= 3) add("medium", "auth", "Sign-in errors are costing signups", traffic.authErrors.slice(0, 3).map((r) => `${r.key} ×${r.n}`).join(", "), "Fix the top error first.");
   if (api.discordJoin.failed >= 1) add("high", "discord", `Auto-add to the Discord server is failing (${api.discordJoin.failed} attempts)`, api.discordJoin.reasons.map((r) => `${r.reason} ×${r.n}`).join("; ") || "no detail", "Admin → Settings → 'Check Discord bot' tells you exactly which prerequisite is broken (token, bot not in server, or missing Create Invite).");
   else if (api.discordJoin.linkedNotInServer >= 2) add("medium", "discord", `${api.discordJoin.linkedNotInServer} users linked Discord but aren't in your server`, "Their join either failed before logging was added or they linked before the bot was set up.", "Run 'Check Discord bot' in Settings; users get a manual invite button once you set discordInviteUrl in brand.ts.");
+  if (economics.firstCallUsers >= 3 && economics.bonusBurners / economics.firstCallUsers >= 0.4) add("high", "economics", `${economics.bonusBurners} of ${economics.firstCallUsers} first-time API users spent 60%+ of their signup bonus on ONE call`, `A median call costs $${economics.medianCallUsd.toFixed(2)} = ${economics.adsPerMedianCall} ads at $${economics.rewardUsd.toFixed(2)} each. Only ${economics.burnedAndWatched} of those users ever watched an ad.`, "Make the first calls feel cheap: default new users to a 1x model, show 'this message costs about N ads' before sending, and cap Opus-class reservations for new accounts.");
+  if (economics.adsPerMedianCall >= 2) add("high", "economics", `One typical message costs ${economics.adsPerMedianCall} ads`, `Reward $${economics.rewardUsd.toFixed(2)}/ad vs median call $${economics.medianCallUsd.toFixed(2)}. People who run dry can't see a path back to another message.`, "Aim for 1 ad ≈ 1-3 messages on the default model. Lower multipliers, or raise reward for the first 5 ads, or add a daily streak bonus.");
+  if (economics.rewardHistory.length >= 2) add("medium", "economics", `The ad reward changed ${economics.rewardHistory.length - 1}× (${economics.rewardHistory.map((r) => "$" + r.usd.toFixed(2)).join(" → ")})`, "Users who learned the $5 rate see $0.25 as a pay cut; trust drops with every change.", "Pick one rate and state it. If it must drop, grandfather active users for a week and say why.");
+  if (economics.peakShare >= 30 && rows.length >= 10) add("medium", "acquisition", `${economics.peakShare}% of all signups arrived on one day (${economics.peakDay.day})`, "A single spike was most of your audience, and they are the cohort whose retention decides whether it was worth it.", "Re-engage that exact cohort now (Discord ping, email, or a 'your bonus is waiting' banner) and find which post or invite drove it.");
+  if (economics.idleBonusUsers >= 5) add("medium", "activation", `${economics.idleBonusUsers} users still hold their full $${economics.bonusUsd.toFixed(0)} bonus and did nothing`, "They signed up, saw nothing worth spending on, and left.", "Land new users straight in a chat with one prefilled prompt and a free model.");
+  if (economics.top5SharePct >= 50) add("info", "economics", `Top 5 users hold ${economics.top5SharePct}% of the $${economics.liabilityUsd.toFixed(0)} credit outstanding`, "Outstanding credit is a liability if each token costs you real money.", "Check whether those balances came from the higher past reward rate or referrals, and decide on expiry.");
   const sev = { high: 0, medium: 1, info: 2 };
   insights.sort((a, b) => sev[a.severity] - sev[b.severity]);
 
   return {
     generatedAt: new Date(now).toISOString(), windowDays, overview, series, funnels: { earn, spend, retain }, cohorts, avgRet, segments,
-    watch, api, audience, traffic, insights,
+    watch, api, audience, traffic, economics, insights,
     users: rows.map((u) => ({ id: u.id, segment: u.segment, inactiveDays: u.inactiveDays, starts: u.starts, completes: u.completes, claims: u.claims, apiCalls: u.apiCalls, daysActive: u.daysActiveCount, device: u.device, source: u.source })),
   };
 }
