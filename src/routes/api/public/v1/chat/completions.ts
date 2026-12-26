@@ -14,6 +14,7 @@ import {
 import { formatUsd, usdFromTokens } from "@/lib/money";
 import { sha256 } from "@/lib/hash";
 import { cfEnv, db } from "@/lib/api/cf.server";
+import { trackServer } from "@/lib/api/track.server";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -71,11 +72,13 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const keyHash = await sha256(key);
         const k = await db<{ id: string; userId: string; revoked: boolean; discordId?: string | null } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
+        if (!k.discordId) { void trackServer(k.userId, "discord_required", { via: "api" }); }
         if (!k.discordId) return fail(403, "Connect Discord to use the API", "discord_required");
         if ("locked" in model && model.locked) {
           const progress = await db<{ invitedCount: number; adsWatched: number }>("modelUnlock", { userId: k.userId });
           const gate = modelUnlockProgress(progress?.invitedCount, progress?.adsWatched);
           if (!gate.unlocked) {
+            void trackServer(k.userId, "model_locked", { model: modelId, via: "api", invites: gate.invites, ads: gate.ads });
             return fail(403, `Model ${model.label} is locked. Invite at least ${PREMIUM_UNLOCK_INVITES} people and watch at least ${PREMIUM_UNLOCK_ADS} ads to unlock (${gate.invites}/${PREMIUM_UNLOCK_INVITES} invites, ${gate.ads}/${PREMIUM_UNLOCK_ADS} ads).`, "model_locked");
           }
         }
@@ -99,6 +102,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const reservedCost = Math.min(estimatedCost, balance);
         const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(body.messages as any).length / 4))));
         if (reservedCost < 1) {
+          void trackServer(k.userId, "insufficient_balance", { via: "api", model: modelId });
           return fail(402, `No balance available for this call. You have ${formatUsd(balance)}. A typical call uses about ${formatUsd(estimatedCost)}. Watch an ad or invite a friend to top up.`);
         }
         const spend = await db<{ ok: boolean; remaining?: number; usageId?: string; error?: string; duplicate?: boolean }>("spend", {

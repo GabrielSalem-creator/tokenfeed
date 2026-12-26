@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.middleware";
+import { trackServer } from "@/lib/api/track.server";
 import { cfEnv, db } from "@/lib/api/cf.server";
 import { billableTokens, estimateTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 
@@ -29,6 +30,7 @@ export const chatCompletion = createServerFn({ method: "POST" })
       const progress = await db<{ invitedCount: number; adsWatched: number }>("modelUnlock", { userId: context.userId });
       const gate = modelUnlockProgress(progress?.invitedCount, progress?.adsWatched);
       if (!gate.unlocked) {
+        void trackServer(context.userId, "model_locked", { model: modelId, via: "chat", invites: gate.invites, ads: gate.ads }, "/chat");
         return {
           ok: false as const,
           error: `Unlock ${model.label} after ${PREMIUM_UNLOCK_INVITES} invites and ${PREMIUM_UNLOCK_ADS} watched ads (${gate.invites}/${PREMIUM_UNLOCK_INVITES} invites, ${gate.ads}/${PREMIUM_UNLOCK_ADS} ads).`,
@@ -47,6 +49,7 @@ export const chatCompletion = createServerFn({ method: "POST" })
     const promptEstimate = Math.max(1, tokenCostForModel(modelId, Math.max(0, Math.ceil(messagesToPrompt(data.messages as any).length / 4))));
 
     if (reserved < 1) {
+      void trackServer(context.userId, "insufficient_balance", { via: "chat", model: modelId }, "/chat");
       return {
         ok: false as const,
         error: `No tokens available for this call. You have ${balance.toLocaleString("en-US")}. A typical call uses about ${estimate.toLocaleString("en-US")}. Watch an ad or invite a friend to top up.`,

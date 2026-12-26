@@ -222,3 +222,35 @@ export const syncFromX = createServerFn({ method: "POST" })
   });
 
 export const adjustTokens = adjustCredits;
+
+export type AdminAnalytics = {
+  windowDays: number;
+  generatedAt: string;
+  overview: any; series: any; funnels: any; cohorts: any; avgRet: any; segments: any; watch: any; api: any; audience: any; traffic: any;
+  insights: { severity: "high" | "medium" | "info"; area: string; title: string; evidence: string; fix: string }[];
+  users: { id: string; segment: string; inactiveDays: number; starts: number; completes: number; claims: number; apiCalls: number; daysActive: number; device: string; source: string }[];
+};
+
+export const getAnalytics = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ days: z.number().int().min(7).max(90).default(30) }).parse(d ?? {}))
+  .handler(async ({ data, context }): Promise<AdminAnalytics> => {
+    assertAdmin(context.isAdmin);
+    return await db<AdminAnalytics>("adminAnalytics", { days: data.days });
+  });
+
+export const exportData = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ kind: z.enum(["users", "events", "sessions", "api"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    return await db<{ filename: string; csv: string }>("adminExport", { kind: data.kind });
+  });
+
+export const getUserJourney = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ userId: z.string().min(1).max(120) }).parse(d))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    return await db<{ row: Record<string, any> | null; events: { created_at: string; kind: string; path: string | null; props: string | null }[]; sessions: { started_at: string; watched_ms: number; required_ms: number; beats: number; completed: number; claimed: number; company: string | null; platform: string | null }[]; usage: { created_at: string; model: string; cost: number; refunded: number }[] }>("adminUserJourney", { userId: data.userId });
+  });

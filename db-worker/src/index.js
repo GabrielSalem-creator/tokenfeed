@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { SEED_ADS } from "./seed.js";
+import { buildAnalytics, exportCsv, userJourney, parseUa } from "./analytics.js";
 
 const nowIso = () => new Date().toISOString();
 const rid = (p) => `${p}_${crypto.randomUUID()}`;
@@ -123,6 +124,19 @@ export class Ledger extends DurableObject {
         created_at TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS cm_created ON chat_messages(created_at)`,
+      `CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY, user_id TEXT, anon_id TEXT, kind TEXT NOT NULL, path TEXT, props TEXT,
+        country TEXT, device TEXT, browser TEXT, os TEXT, referrer TEXT,
+        utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, created_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS ev_created ON events(created_at)`,
+      `CREATE INDEX IF NOT EXISTS ev_user ON events(user_id, created_at)`,
+      `CREATE INDEX IF NOT EXISTS ev_kind ON events(kind, created_at)`,
+      `CREATE INDEX IF NOT EXISTS ev_anon ON events(anon_id)`,
+      `CREATE TABLE IF NOT EXISTS activity_days (
+        user_id TEXT NOT NULL, day TEXT NOT NULL, first_at TEXT, last_at TEXT, hits INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY (user_id, day)
+      )`,
     ];
     for (const s of stmts) this.run(s);
 
@@ -143,6 +157,7 @@ export class Ledger extends DurableObject {
       ["users", "referral_rewards_disabled", "referral_rewards_disabled INTEGER NOT NULL DEFAULT 0"],
       ["users", "excluded_from_stats", "excluded_from_stats INTEGER NOT NULL DEFAULT 0"],
       ["users", "chat_enabled", "chat_enabled INTEGER NOT NULL DEFAULT 0"],
+      ["users", "first_touch", "first_touch TEXT"],
       ["chat_messages", "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0"],
       ["credit_log", "kind", "kind TEXT NOT NULL DEFAULT ''"],
       ["referrals", "payout_tokens", "payout_tokens INTEGER NOT NULL DEFAULT 0"],
@@ -717,7 +732,71 @@ export class Ledger extends DurableObject {
   me(userId) {
     const u = this.userById(userId);
     if (!u) return null;
+    this.touchActivity(u);
     return { user: this.publicUser(u), isAdmin: this.isAdmin(u.email) };
+  }
+
+  /** Records that a user was active today (at most one write a minute) so retention is measured from real visits. */
+  touchActivity(u) {
+    const now = Date.now();
+    const seen = u.last_seen_at ? Date.parse(u.last_seen_at) : 0;
+    if (now - seen < 60_000) return;
+    const iso = new Date(now).toISOString();
+    try {
+      this.run(`UPDATE users SET last_seen_at = ? WHERE id = ?`, iso, u.id);
+      this.run(
+        `INSERT INTO activity_days (user_id, day, first_at, last_at, hits) VALUES (?,?,?,?,1)
+         ON CONFLICT(user_id, day) DO UPDATE SET last_at = excluded.last_at, hits = hits + 1`,
+        u.id, iso.slice(0, 10), iso, iso,
+      );
+    } catch { /* analytics must never break a request */ }
+  }
+
+  /**
+   * Batch event intake (client page views + server-side milestones). Bots are dropped, kinds/props are
+   * bounded, and anonymous events are linked to the account (and first-touch attribution saved) on sign-in.
+   */
+  track(p) {
+    const list = Array.isArray(p.events) ? p.events.slice(0, 25) : [];
+    if (!list.length) return { ok: true, stored: 0 };
+    const ua = parseUa(p.ua);
+    if (ua.device === "bot") return { ok: true, stored: 0 };
+    const anon = p.anonId ? String(p.anonId).slice(0, 64) : null;
+    const uid = p.userId ? String(p.userId) : null;
+    if (!anon && !uid) return { ok: true, stored: 0 };
+    const rl = this.rate({ bucket: `track:${uid ?? anon}`, limit: 240, windowMs: 60_000 });
+    if (!rl.ok) return { ok: true, stored: 0, limited: true };
+    const attr = p.attribution && typeof p.attribution === "object" ? p.attribution : {};
+    const utm = (k) => (attr[k] ? String(attr[k]).slice(0, 80) : null);
+    const now = nowIso();
+    let stored = 0;
+    this.tx(() => {
+      for (const e of list) {
+        const kind = String(e?.kind ?? "");
+        if (!/^[a-z0-9_]{2,40}$/.test(kind)) continue;
+        let props = null;
+        if (e.props && typeof e.props === "object") { try { props = JSON.stringify(e.props).slice(0, 1200); } catch { props = null; } }
+        this.run(
+          `INSERT INTO events (id, user_id, anon_id, kind, path, props, country, device, browser, os, referrer, utm_source, utm_medium, utm_campaign, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          rid("e"), uid, anon, kind, e.path ? String(e.path).slice(0, 120) : null, props, p.country ?? null,
+          ua.device, ua.browser, ua.os, attr.referrer ? String(attr.referrer).slice(0, 200) : null, utm("utm_source"), utm("utm_medium"), utm("utm_campaign"), now,
+        );
+        stored++;
+      }
+      if (uid && anon) {
+        this.run(`UPDATE events SET user_id = ? WHERE anon_id = ? AND user_id IS NULL`, uid, anon);
+        const u = this.userById(uid);
+        if (u && !u.first_touch) {
+          this.run(`UPDATE users SET first_touch = ? WHERE id = ?`, JSON.stringify({
+            anon_id: anon, referrer: attr.referrer ?? null, utm_source: attr.utm_source ?? null, utm_medium: attr.utm_medium ?? null,
+            utm_campaign: attr.utm_campaign ?? null, landing: attr.landing ?? null,
+          }).slice(0, 800), uid);
+        }
+      }
+      if (Math.random() < 0.01) this.run(`DELETE FROM events WHERE created_at < ?`, new Date(Date.now() - 120 * 864e5).toISOString());
+    });
+    return { ok: true, stored };
   }
 
   /** Save the onboarding survey profile (role, interests, device) for a user. */
@@ -1826,6 +1905,10 @@ export class Ledger extends DurableObject {
       case "spend": return this.spend(p);
       case "refund": return this.refund(p);
       case "adminData": return this.adminData();
+      case "track": return this.track(p);
+      case "adminAnalytics": return buildAnalytics(this, { days: p.days });
+      case "adminExport": return exportCsv(this, String(p.kind ?? ""));
+      case "adminUserJourney": return userJourney(this, String(p.userId ?? ""));
       case "adminSetBlocked": return this.adminSetBlocked(p);
       case "adminSetReferralRewardsDisabled": return this.adminSetReferralRewardsDisabled(p);
       case "adminSetExcluded": return this.adminSetExcluded(p);

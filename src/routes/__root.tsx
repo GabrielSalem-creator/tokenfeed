@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { startTracking, track } from "@/lib/track";
 
 function NotFoundComponent() {
   return (
@@ -73,11 +74,25 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function Tracker() {
+  const router = useRouter();
+  useEffect(() => {
+    startTracking();
+    track("page_view", { referrer: document.referrer && !document.referrer.startsWith(location.origin) ? document.referrer.slice(0, 120) : null });
+    let last = location.pathname;
+    return router.subscribe("onResolved", () => {
+      if (location.pathname !== last) { last = location.pathname; track("page_view"); }
+    });
+  }, [router]);
+  return null;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
+      <Tracker />
       <Toaster theme="light" position="top-center" />
     </QueryClientProvider>
   );

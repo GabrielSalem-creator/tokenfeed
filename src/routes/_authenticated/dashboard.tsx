@@ -3,7 +3,8 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { getDashboard, createApiKey, revokeApiKey } from "@/lib/api/platform.functions";
+import { getDashboard, createApiKey, revokeApiKey, requestModel } from "@/lib/api/platform.functions";
+import { track } from "@/lib/track";
 import { API_KEY_COOKIE, discordSignInUrl } from "@/lib/auth-client";
 import { formatUsd } from "@/lib/money";
 import { SiteHeader } from "@/components/tf/SiteHeader";
@@ -35,6 +36,8 @@ function Dashboard() {
   const qc = useQueryClient();
   const createFn = useServerFn(createApiKey);
   const revokeFn = useServerFn(revokeApiKey);
+  const requestFn = useServerFn(requestModel);
+  const [wanted, setWanted] = useState("");
   const [name, setName] = useState("");
   const [newKey, setNewKey] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
@@ -55,7 +58,7 @@ function Dashboard() {
   async function create() {
     const r = await createFn({ data: { name: name || "My key" } });
     if (!r.ok) { toast.error(r.error); return; }
-    setNewKey(r.key); setName(""); qc.invalidateQueries({ queryKey: ["dashboard"] });
+    track("key_shown"); setNewKey(r.key); setName(""); qc.invalidateQueries({ queryKey: ["dashboard"] });
   }
 
   return (
@@ -134,6 +137,7 @@ function Dashboard() {
             <Input readOnly value={inviteUrl} aria-label="Your invite link" className="font-mono text-xs" />
             <Button variant="outline" disabled={!inviteCode} onClick={() => {
               if (!inviteCode) return;
+              track("invite_copied");
               void navigator.clipboard.writeText(`${window.location.origin}/invite/${inviteCode}`);
               toast.success("Invite link copied");
             }}>Copy link</Button>
@@ -229,7 +233,7 @@ function Dashboard() {
               <p className="text-sm font-semibold">Copy this key now. It won't be shown again.</p>
               <div className="mt-3 flex items-center gap-2">
                 <code className="flex-1 overflow-x-auto border border-border bg-card px-3 py-2 font-mono text-xs">{newKey}</code>
-                <Button size="icon" variant="outline" aria-label="Copy key" onClick={() => { void navigator.clipboard.writeText(newKey); toast.success("Copied"); }}><Copy /></Button>
+                <Button size="icon" variant="outline" aria-label="Copy key" onClick={() => { track("key_copied"); void navigator.clipboard.writeText(newKey); toast.success("Copied"); }}><Copy /></Button>
               </div>
             </div>
           )}
@@ -257,6 +261,21 @@ function Dashboard() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="panel mt-8 p-6 md:p-8">
+          <p className="eyebrow">Roadmap</p>
+          <h2 className="mt-2 font-display text-[26px] font-semibold">Which model do you want?</h2>
+          <p className="mt-2 text-sm text-muted-foreground">We add the most requested models first. One line is enough.</p>
+          <form className="mt-5 flex flex-wrap gap-2" onSubmit={async (e) => {
+            e.preventDefault();
+            if (wanted.trim().length < 2) return;
+            const r = await requestFn({ data: { text: wanted.trim() } }).catch(() => null);
+            if (r?.ok) { toast.success("Thanks — we'll prioritise it"); setWanted(""); } else toast.error("Could not send that. Try again.");
+          }}>
+            <Input value={wanted} onChange={(e) => setWanted(e.target.value)} placeholder="e.g. Claude Sonnet, Llama 4, image generation" maxLength={160} className="min-w-[240px] flex-1" />
+            <Button type="submit" disabled={wanted.trim().length < 2}>Request</Button>
+          </form>
         </section>
 
         <section className="panel mt-8 p-6 md:p-8">

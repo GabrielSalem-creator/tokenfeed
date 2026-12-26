@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { track, flush } from "@/lib/track";
 import { googleSignInUrl } from "@/lib/auth-client";
 
 export function GoogleButton({ next = "/watch", invite }: { next?: string | undefined; invite?: string | undefined }) {
@@ -6,7 +7,7 @@ export function GoogleButton({ next = "/watch", invite }: { next?: string | unde
   return (
     <a
       href={googleSignInUrl(next, invite)}
-      onClick={() => setBusy(true)}
+      onClick={() => { setBusy(true); track("auth_click", { provider: "google" }); flush(); }}
       className="google-btn inline-flex h-12 w-full items-center justify-center gap-[10px] rounded-sm px-6 text-sm font-medium disabled:opacity-60"
       aria-disabled={busy}
     >

@@ -3,11 +3,13 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings, type AdminChatSnapshot } from "@/lib/api/admin.functions";
+import { getAdminData, addAd, updateAd, syncFromX, setUserBlocked, setUserOwnerLink, setUserExcluded, toggleChatUser, getChatSnapshot, adjustTokens, saveSettings, getAnalytics, getUserJourney, type AdminChatSnapshot } from "@/lib/api/admin.functions";
 import { TECH_HASHTAGS, SPONSOR_EVERY_OPTIONS } from "@/lib/rules";
 import { formatUsd, tokensFromUsd } from "@/lib/money";
 import { postChatMessage } from "@/lib/api/chat.functions";
 import { ChatPopup } from "@/components/tf/ChatPopup";
+import { AnalyticsPanel, analyticsKey, SEGMENT_LABEL, SEGMENT_STYLE } from "@/components/tf/admin/AnalyticsPanel";
+import { useQuery } from "@tanstack/react-query";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,7 +83,7 @@ function Admin() {
         </div>
         <Tabs defaultValue="overview">
           <TabsList className="h-auto flex-wrap rounded-[4px] border border-border bg-card p-1">
-            {["overview", "users", "activity", "ads", "sponsored", "liveChat", "settings"].map((t) => (
+            {["overview", "analytics", "users", "activity", "ads", "sponsored", "liveChat", "settings"].map((t) => (
               <TabsTrigger key={t} value={t} className="rounded-[3px] font-mono text-[10px] uppercase tracking-[0.16em] data-[state=active]:bg-foreground data-[state=active]:text-card data-[state=active]:shadow-none">{t === "liveChat" ? "Live chat" : t}</TabsTrigger>
             ))}
           </TabsList>
@@ -117,6 +119,8 @@ function Admin() {
             </div>
           </TabsContent>
 
+          <TabsContent value="analytics" className="mt-6"><AnalyticsPanel /></TabsContent>
+
           <TabsContent value="users" className="mt-6"><UsersTab data={data} refresh={refresh} onOpenChat={(id) => setChatUserId(id)} /></TabsContent>
           <TabsContent value="activity" className="mt-6"><ActivityTab data={data} /></TabsContent>
           <TabsContent value="ads" className="mt-6"><AdsTab data={data} refresh={refresh} sponsored={false} /></TabsContent>
@@ -144,15 +148,27 @@ function UsersTab({ data, refresh, onOpenChat }: { data: AdminData; refresh: () 
   const chatFn = useServerFn(toggleChatUser);
   const creditFn = useServerFn(adjustTokens);
   const [delta, setDelta] = useState("5");
-  const list = useMemo(() => data.users.filter((u) => !q || `${u.email} ${u.display_name} ${u.devices.map((d: any) => `${d.ip} ${d.city} ${d.country}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [q, data.users]);
+  const analyticsFn = useServerFn(getAnalytics);
+  const journeyFn = useServerFn(getUserJourney);
+  const an = useQuery({ queryKey: analyticsKey(30), queryFn: () => analyticsFn({ data: { days: 30 } }), staleTime: 60_000 });
+  const lifecycle = useMemo(() => new Map((an.data?.users ?? []).map((x) => [x.id, x])), [an.data]);
+  const [segFilter, setSegFilter] = useState("all");
+  const journey = useQuery({ queryKey: ["journey", open], queryFn: () => journeyFn({ data: { userId: open! } }), enabled: !!open, staleTime: 30_000 });
+  const list = useMemo(() => data.users.filter((u) => (segFilter === "all" || lifecycle.get(u.id)?.segment === segFilter) && (!q || `${u.email} ${u.display_name} ${u.devices.map((d: any) => `${d.ip} ${d.city} ${d.country}`).join(" ")}`.toLowerCase().includes(q.toLowerCase()))), [q, data.users, segFilter, lifecycle]);
   const u = data.users.find((x) => x.id === open);
 
   return (
     <div className="space-y-4">
-      <div className="relative max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-[4px] pl-9" /></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, IP, city…" className="rounded-[4px] pl-9" /></div>
+        <select value={segFilter} onChange={(e) => setSegFilter(e.target.value)} className="h-10 rounded-[4px] border border-border bg-card px-3 text-sm" aria-label="Filter by journey stage">
+          <option value="all">All stages</option>
+          {Object.entries(SEGMENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
       <div className="overflow-x-auto panel shadow-card">
         <table className="w-full min-w-[900px] text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Location", "Balance", "Watched", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+          <thead className="text-left text-xs text-muted-foreground"><tr>{["User", "Stage", "Location", "Balance", "Watched", "Days active", "Invited", "Keys", "Signed up", "Last seen", "Status"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y">
             {list.map((x) => {
               const d = x.devices[0] as any;
@@ -160,9 +176,11 @@ function UsersTab({ data, refresh, onOpenChat }: { data: AdminData; refresh: () 
               return (
                 <tr key={x.id} className="cursor-pointer hover:bg-secondary/50" onClick={() => setOpen(x.id)}>
                   <td className="px-4 py-3"><div className="font-medium">{x.display_name}</div><div className="text-xs text-muted-foreground">{x.email}</div></td>
+                  <td className="px-4 py-3">{(() => { const lc = lifecycle.get(x.id); return lc ? <span className={`px-1.5 py-0.5 text-[10px] font-medium ${SEGMENT_STYLE[lc.segment] ?? ""}`}>{SEGMENT_LABEL[lc.segment] ?? lc.segment}</span> : <span className="text-xs text-muted-foreground">…</span>; })()}</td>
                   <td className="px-4 py-3 text-xs">{d ? <>{[d.city, d.region, d.country].filter(Boolean).join(", ") || "—"}<div className="font-mono text-muted-foreground">{d.ip}</div></> : "—"}</td>
                   <td className="px-4 py-3 font-mono">{formatUsd(Number((x as any).credits ?? (x as any).tokens ?? 0))}</td>
                   <td className="px-4 py-3 font-mono">{x.ads_watched}</td>
+                  <td className="px-4 py-3 font-mono">{lifecycle.get(x.id)?.daysActive ?? "—"}</td>
                   <td className="px-4 py-3 font-mono">{invitedCount}</td>
                   <td className="px-4 py-3 font-mono">{x.activeKeys}</td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(x.created_at).toLocaleDateString()}</td>
@@ -171,7 +189,7 @@ function UsersTab({ data, refresh, onOpenChat }: { data: AdminData; refresh: () 
                 </tr>
               );
             })}
-            {list.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-muted-foreground">No users.</td></tr>}
+            {list.length === 0 && <tr><td colSpan={11} className="px-4 py-6 text-muted-foreground">No users.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -217,6 +235,36 @@ function UsersTab({ data, refresh, onOpenChat }: { data: AdminData; refresh: () 
                 </AlertDialogContent>
               </AlertDialog>
             </div>
+            <h3 className="mt-8 font-bold">Journey</h3>
+            {journey.isLoading && <p className="mt-3 text-sm text-muted-foreground">Loading…</p>}
+            {journey.data && (
+              <div className="mt-3 space-y-4 text-xs">
+                {journey.data.row && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-secondary p-2.5">Stage <b className={`ml-1 px-1.5 py-0.5 ${SEGMENT_STYLE[journey.data.row["segment"]] ?? ""}`}>{SEGMENT_LABEL[journey.data.row["segment"]] ?? journey.data.row["segment"]}</b></div>
+                    <div className="bg-secondary p-2.5">Active days <b className="font-mono">{journey.data.row["daysActiveCount"]}</b> · away <b className="font-mono">{journey.data.row["inactiveDays"]}d</b></div>
+                    <div className="bg-secondary p-2.5">Videos started / finished / paid <b className="font-mono">{journey.data.row["starts"]}/{journey.data.row["completes"]}/{journey.data.row["claims"]}</b></div>
+                    <div className="bg-secondary p-2.5">API calls <b className="font-mono">{journey.data.row["apiCalls"]}</b> · {journey.data.row["discord"] ? "Discord linked" : "No Discord"}</div>
+                    <div className="bg-secondary p-2.5">{journey.data.row["device"]} · {journey.data.row["browser"]} · {journey.data.row["os"]}</div>
+                    <div className="bg-secondary p-2.5">Source <b>{journey.data.row["source"]}</b></div>
+                  </div>
+                )}
+                <div>
+                  <p className="eyebrow mb-1.5">Videos</p>
+                  {journey.data.sessions.length === 0 && <p className="text-muted-foreground">Never started a video.</p>}
+                  {journey.data.sessions.slice(0, 12).map((x, i) => (
+                    <div key={i} className="flex justify-between gap-3 border-b border-border py-1"><span>{x.company ?? "Ad"} <span className="text-muted-foreground">({x.platform})</span></span><span className="font-mono text-muted-foreground">{Math.round(x.watched_ms / 1000)}/{Math.round(x.required_ms / 1000)}s · {x.claimed ? <span className="text-primary">paid</span> : x.completed ? <span className="text-hot">no claim</span> : <span className="text-hot">left</span>}</span></div>
+                  ))}
+                </div>
+                <div>
+                  <p className="eyebrow mb-1.5">Events</p>
+                  {journey.data.events.length === 0 && <p className="text-muted-foreground">No tracked events yet.</p>}
+                  <div className="max-h-56 space-y-0.5 overflow-y-auto font-mono">
+                    {journey.data.events.filter((e) => e.kind !== "ping").slice(0, 60).map((e, i) => <div key={i} className="flex justify-between gap-2"><span>{e.kind}{e.path ? <span className="text-muted-foreground"> {e.path}</span> : null}</span><span className="shrink-0 text-muted-foreground">{ago(e.created_at)}</span></div>)}
+                  </div>
+                </div>
+              </div>
+            )}
             <h3 className="mt-8 font-bold">Devices & locations</h3>
             <div className="mt-3 space-y-2">
               {u.devices.length === 0 && <p className="text-sm text-muted-foreground">None recorded yet.</p>}

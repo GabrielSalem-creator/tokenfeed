@@ -8,6 +8,7 @@ import { fetchMe, safeNext } from "@/lib/auth-client";
 import { SIGNUP_BONUS_TOKENS } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 import { updateProfile } from "@/lib/api/platform.functions";
+import { track } from "@/lib/track";
 
 const SURVEY_KEY = "videotron_survey";
 
@@ -53,6 +54,7 @@ function AuthPage() {
   const nav = useNavigate();
   const target = safeNext(next);
   const [syncing, setSyncing] = useState(false);
+  useEffect(() => { if (error) track("auth_error", { error }); }, [error]);
 
   useEffect(() => {
     let alive = true;

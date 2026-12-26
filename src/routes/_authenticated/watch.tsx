@@ -4,13 +4,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { getFeed, startWatch, heartbeatWatch, claimReward, getDashboard, registerDevice } from "@/lib/api/platform.functions";
 import { SiteHeader } from "@/components/tf/SiteHeader";
-import { AdPlayer } from "@/components/tf/AdPlayer";
+import { VideoStage } from "@/components/tf/VideoStage";
 import { RewardBurst } from "@/components/tf/RewardBurst";
 import { Button } from "@/components/ui/button";
 import { getDeviceId, browserSignals } from "@/lib/device";
 import { MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, REWARD_TOKENS_PER_AD } from "@/lib/rules";
 import { Lock, ChevronDown, ShieldAlert, Volume2 } from "lucide-react";
 import { formatUsd } from "@/lib/money";
+import { track, flush } from "@/lib/track";
 
 export const Route = createFileRoute("/_authenticated/watch")({
   head: () => ({ meta: [
@@ -39,6 +40,8 @@ function Watch() {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [session, setSession] = useState<{id:string; nonce:string; requiredMs:number} | null>(null);
   const [verifiedMs, setVerifiedMs] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const beatAt = useRef(Date.now());
   const seq = useRef(0); const interactions = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const [phase, setPhase] = useState<"watch" | "answer" | "reward">("watch");
@@ -72,6 +75,25 @@ function Watch() {
   const ad = ads?.[idx];
   const [adDurationSec, setAdDurationSec] = useState<number>(MIN_WATCH_SECONDS);
   const startedFor = useRef<string>("");
+  const phaseRef = useRef(phase); phaseRef.current = phase;
+  const verifiedRef = useRef(0); verifiedRef.current = verifiedMs;
+  const adRef = useRef(ad); adRef.current = ad;
+
+  // product analytics: what people see, skip and abandon
+  useEffect(() => {
+    if (!ad) return;
+    track("ad_view", { adId: ad.id, platform: ad.platform, sponsored: ad.sponsored, position: idx });
+    return () => {
+      if (phaseRef.current === "watch") track("ad_abandon", { adId: ad.id, platform: ad.platform, watchedSec: Math.round(verifiedRef.current / 1000) });
+    };
+  }, [ad?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onHide = () => { const a = adRef.current; if (a && phaseRef.current !== "reward") { track("ad_leave", { adId: a.id, phase: phaseRef.current, watchedSec: Math.round(verifiedRef.current / 1000) }); flush(); } };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, []);
+  useEffect(() => { if (phase === "answer" && ad) track("answer_phase", { adId: ad.id }); }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (blocked) track("blocked_seen", { reason: String(blocked).slice(0, 100) }); }, [blocked]);
 
   const beginSession = useCallback((adId: string, seconds: number) => {
     if (startedFor.current === adId) return;
@@ -87,7 +109,7 @@ function Watch() {
   useEffect(() => {
     if (!ad || blocked) return;
     startedFor.current = "";
-    setSession(null); setElapsed(0); setVerifiedMs(0); setPhase("watch"); setText(""); typed.current = 0; seq.current = 0; interactions.current = 0; setAdDurationSec(MIN_WATCH_SECONDS);
+    setSession(null); setElapsed(0); setVerifiedMs(0); shownMax.current = 0; setPhase("watch"); setText(""); typed.current = 0; seq.current = 0; interactions.current = 0; setAdDurationSec(MIN_WATCH_SECONDS);
     if (ad.platform === "video" && ad.video_url) {
       const fallback = setTimeout(() => beginSession(ad.id, MIN_WATCH_SECONDS), 2000);
       return () => clearTimeout(fallback);
@@ -107,10 +129,11 @@ function Watch() {
     let alive = true;
     const tick = async () => {
       seq.current += 1;
+      const sentAt = Date.now();
       try {
         const r: any = await beatFn({ data: { sessionId: session.id, nonce: session.nonce, seq: seq.current, visible: document.visibilityState === 'visible', focused: document.hasFocus(), playing: document.visibilityState === 'visible', interactions: interactions.current, signals: browserSignals() as any } });
         if (!alive) return;
-        if (r.ok) { setVerifiedMs(Number(r.watchedMs ?? 0)); if (r.completed) setPhase('answer'); }
+        if (r.ok) { beatAt.current = sentAt; setNowTick(Date.now()); setVerifiedMs(Number(r.watchedMs ?? 0)); if (r.completed) setPhase('answer'); }
         else {
           const e = String(r.error || '').toLowerCase();
           if (e.includes('automation') || e.includes('blocked')) setBlocked(r.error);
@@ -129,7 +152,7 @@ function Watch() {
   // local display timer only; server-verified progress unlocks claim
   useEffect(() => {
     if (!session || phase !== "watch") return;
-    const t = setInterval(() => { if (document.visibilityState === "visible" && document.hasFocus()) setElapsed((e) => e + 1); }, 1000);
+    const t = setInterval(() => { setNowTick(Date.now()); if (document.visibilityState === "visible" && document.hasFocus()) setElapsed((e) => e + 1); }, 250);
     return () => clearInterval(t);
   }, [session, phase]);
 
@@ -152,8 +175,18 @@ function Watch() {
     setTokens(Number(r.total)); setPhase("reward"); setReward({ amount: Number(r.reward), total: Number(r.total) });
   }
 
-  const pct = Math.min(100, (verifiedMs / (session?.requiredMs ?? MIN_WATCH_SECONDS*1000)) * 100);
-  const left = Math.max(0, Math.ceil(((session?.requiredMs ?? MIN_WATCH_SECONDS*1000) - verifiedMs) / 1000));
+  // Server heartbeats arrive every 5s; between them we advance the display locally (never more than one beat
+  // ahead, and only while the tab is visible) so the countdown ticks every second. The server still decides unlock.
+  const requiredMs = session?.requiredMs ?? MIN_WATCH_SECONDS * 1000;
+  const active = phase === "watch" && typeof document !== "undefined" && document.visibilityState === "visible";
+  const sinceBeat = active ? Math.min(5000, Math.max(0, nowTick - beatAt.current)) : 0;
+  const shownRaw = Math.min(requiredMs, verifiedMs + sinceBeat);
+  const shownMax = useRef(0);
+  if (phase === "watch" && !session) shownMax.current = 0;
+  const shownMs = Math.max(shownMax.current, shownRaw);
+  shownMax.current = shownMs;
+  const pct = Math.min(100, (shownMs / requiredMs) * 100);
+  const left = Math.max(0, Math.ceil((requiredMs - shownMs) / 1000));
 
   return (
     <div className="min-h-screen bg-hero">
@@ -167,7 +200,7 @@ function Watch() {
             <p className="mt-3 text-[13px] leading-6 text-muted-foreground">Answer 3 quick questions so we can match the right ads. No typing, no searching.</p>
             <div className="mt-7 grid gap-2.5">
               <Button variant="hero" className="h-12 w-full" asChild><Link to="/">Start setup</Link></Button>
-              <Button variant="outline" className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em]" onClick={() => setNeedsSurvey(false)}>Skip for now</Button>
+              <Button variant="outline" className="h-11 w-full font-mono text-[10px] uppercase tracking-[0.16em]" onClick={() => { track("survey_skip"); setNeedsSurvey(false); }}>Skip for now</Button>
             </div>
           </div>
         ) : blocked ? (
@@ -197,11 +230,12 @@ function Watch() {
               </div>
               <div className="panel p-2 sm:p-3">
                 <div className="aperture relative mx-auto aspect-[9/16] max-h-[calc(100dvh-12rem)] overflow-hidden rounded-[4px]">
-                  <AdPlayer
+                  <VideoStage
                     platform={ad.platform}
                     embedId={ad.embed_id}
                     videoUrl={ad.video_url}
                     title={ad.description ?? ad.company}
+                    onError={(kind) => track("ad_error", { adId: ad.id, kind })}
                     onDuration={(s) => {
                       if (!Number.isFinite(s) || s <= 0) return;
                       const sec = Math.min(60, Math.max(10, Math.round(s)));
@@ -249,10 +283,10 @@ function Watch() {
                   <span className={phase === "watch" ? "text-primary" : "text-primary"}>{phase === "watch" ? "LIVE" : "OK"}</span>
                 </div>
                 <div className="mt-4 flex items-end justify-between">
-                  <span className="text-[13px] text-muted-foreground">{phase === "watch" ? "Keep watching" : "Unlocked"}</span>
+                  <span className="text-[13px] text-muted-foreground">{phase === "watch" ? (left === 0 ? "Verifying…" : "Keep watching") : "Unlocked"}</span>
                   <span className="readout text-[32px] font-medium leading-none">{phase === "watch" ? `0:${String(left).padStart(2, "0")}` : "OK"}</span>
                 </div>
-                <div className="mt-4 h-[3px] bg-secondary"><div className="h-full bg-primary transition-[width] duration-1000" style={{ width: `${pct}%` }} /></div>
+                <div className="mt-4 h-[3px] bg-secondary"><div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} /></div>
                 <dl className="mt-5 divide-y border-y border-border font-mono text-[11px]">
                   <div className="flex justify-between py-2.5"><dt className="uppercase tracking-[0.16em] text-muted-foreground">Reward</dt><dd className="tabular text-primary">+{formatUsd(REWARD_TOKENS_PER_AD)}</dd></div>
                   <div className="flex justify-between py-2.5"><dt className="uppercase tracking-[0.16em] text-muted-foreground">Proof</dt><dd>{phase === "watch" ? "Pending" : "Verified"}</dd></div>
@@ -266,7 +300,7 @@ function Watch() {
                 {phase === "watch" ? <><Lock /> Next locked</> : <><ChevronDown /> Next ad</>}
               </Button>
               {phase === "watch" && (
-                <button className="h-9 w-full eyebrow text-hot hover:opacity-75" onClick={() => void next()}>
+                <button className="h-9 w-full eyebrow text-hot hover:opacity-75" onClick={() => { track("ad_skip", { adId: ad.id, reason: "user", watchedSec: Math.round(verifiedMs / 1000) }); void next(); }}>
                   Skip ad (no reward)
                 </button>
               )}

@@ -20,18 +20,20 @@ function loadX(): Promise<void> {
   });
 }
 
-export function AdPlayer({
+export function VideoStage({
   platform,
   embedId,
   title,
   videoUrl,
   onDuration,
+  onError,
 }: {
   platform: string;
   embedId: string;
   title: string;
   videoUrl?: string | null;
   onDuration?: (seconds: number) => void;
+  onError?: (kind: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -76,6 +78,7 @@ export function AdPlayer({
           disablePictureInPicture
           loop
           title={title}
+          onError={() => onError?.("video_load")}
           onClick={handleVideoClick}
           onTouchStart={handleVideoClick}
           onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (onDuration && Number.isFinite(d) && d > 0) onDuration(d); }}

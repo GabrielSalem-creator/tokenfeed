@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { track, flush } from "@/lib/track";
 import { discordSignInUrl } from "@/lib/auth-client";
 
 export function DiscordButton({ next = "/watch", invite }: { next?: string | undefined; invite?: string | undefined }) {
@@ -6,7 +7,7 @@ export function DiscordButton({ next = "/watch", invite }: { next?: string | und
   return (
     <a
       href={discordSignInUrl(next, invite)}
-      onClick={() => setBusy(true)}
+      onClick={() => { setBusy(true); track("auth_click", { provider: "discord" }); flush(); }}
       className="discord-btn inline-flex h-12 w-full items-center justify-center gap-[10px] rounded-sm px-6 text-sm font-medium disabled:opacity-60"
       aria-disabled={busy}
     >

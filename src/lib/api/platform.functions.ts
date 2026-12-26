@@ -5,6 +5,7 @@ import { cfEnv, db } from "@/lib/api/cf.server";
 import { sha256 } from "@/lib/hash";
 const auth = () => import("./auth.server");
 const net = () => import("./network.server");
+import { trackServer } from "@/lib/api/track.server";
 import { REWARD_TOKENS_PER_AD, INVITED_BONUS_TOKENS, MIN_WATCH_SECONDS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped, parseGraderVerdict } from "@/lib/rules";
 
 const deviceSchema = z.object({ deviceId: z.string().min(8).max(400) });
@@ -49,14 +50,15 @@ export const startWatch = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ adId: z.string().min(1).max(120), deviceId: z.string().min(8).max(400), minSeconds: z.number().int().min(10).max(60).optional(), signals: signalSchema.optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const n = await (await net()).checkNetwork(context.userId, data.deviceId);
-    if (n.blocked) return { ok: false as const, error: n.reason ?? "Account blocked" };
-    if (n.vpn) return { ok: false as const, error: "VPN or proxy detected. Turn it off to earn tokens." };
+    if (n.blocked) { void trackServer(context.userId, "watch_start_fail", { reason: "blocked", detail: (n.reason ?? "").slice(0, 120) }, "/watch"); return { ok: false as const, error: n.reason ?? "Account blocked" }; }
+    if (n.vpn) { void trackServer(context.userId, "watch_start_fail", { reason: "vpn" }, "/watch"); return { ok: false as const, error: "VPN or proxy detected. Turn it off to earn tokens." }; }
     const meta = await (await auth()).requestMeta();
     const minSeconds = Math.min(60, Math.max(10, Math.floor(data.minSeconds ?? MIN_WATCH_SECONDS)));
     const r = await db<{ ok: boolean; sessionId?: string; nonce?: string; requiredMs?: number; minBeats?: number; error?: string }>("startWatch", {
       userId: context.userId, adId: data.adId, minSeconds, deviceHash: n.deviceHash, ipHash: n.ipHash,
       signals: { ...(data.signals ?? {}), ua: meta.ua ?? data.signals?.ua },
     });
+    if (!r.ok) void trackServer(context.userId, "watch_start_fail", { reason: String(r.error ?? "unknown").toLowerCase() }, "/watch");
     if (!r.ok) return { ok: false as const, error: ({ BLOCKED:"Your account is blocked from earning.", AD_NOT_FOUND:"That video is no longer available.", ALREADY_CREDITED:"You already earned tokens for this ad.", RATE_LIMIT:"Slow down a little — try again in a minute.", AUTOMATION:"We couldn't verify a real browser session." } as Record<string,string>)[r.error ?? ""] ?? "Could not start the video." };
     return { ok: true as const, sessionId: r.sessionId!, nonce: r.nonce!, requiredMs: Number(r.requiredMs ?? minSeconds*1000), minBeats: Number(r.minBeats ?? 10) };
   });
@@ -118,18 +120,19 @@ export const claimReward = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ sessionId: z.string().min(1).max(120), nonce: z.string().uuid(), text: z.string().min(1).max(600), typedChars: z.number().int().min(0).max(10000) }).parse(d))
   .handler(async ({ data, context }) => {
     const bad = looksHumanTyped(data.text, data.typedChars);
-    if (bad) return { ok: false as const, error: bad };
+    if (bad) { void trackServer(context.userId, "claim_fail", { reason: bad.slice(0, 80), stage: "typing" }, "/watch"); return { ok: false as const, error: bad }; }
     const info = await db<{ company: string | null; description: string | null } | null>("sessionInfo", { userId: context.userId, sessionId: data.sessionId });
     if (!info) return { ok: false as const, error: ERR["SESSION_NOT_FOUND"] };
     const why = await aiCheck(`${info.company ?? "Tech brand"}: ${info.description ?? ""}`, data.text);
-    if (why) return { ok: false as const, error: why };
+    if (why) { void trackServer(context.userId, "claim_fail", { reason: why.slice(0, 80), stage: "grader" }, "/watch"); return { ok: false as const, error: why }; }
     const settings = await db<{ adRewardTokens?: number }>("settings").catch(() => null);
     const reward = settings && Number(settings.adRewardTokens) > 0 ? Math.floor(Number(settings.adRewardTokens)) : REWARD_TOKENS_PER_AD;
     const r = await db<{ ok: boolean; total?: number; reward?: number; referralPaid?: number; error?: string }>("claim", {
       userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, text: data.text.trim(),
       reward, referralReward: INVITED_BONUS_TOKENS, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
     });
-    if (!r.ok) return { ok: false as const, error: ERR[r.error ?? ""] ?? "Could not award tokens." };
+    if (!r.ok) { void trackServer(context.userId, "claim_fail", { reason: String(r.error ?? "unknown").toLowerCase(), stage: "ledger" }, "/watch"); return { ok: false as const, error: ERR[r.error ?? ""] ?? "Could not award tokens." }; }
+    void trackServer(context.userId, "claim_ok", { reward }, "/watch");
     return { ok: true as const, total: Number(r.total), reward: Number(r.reward ?? reward) };
   });
 
@@ -146,6 +149,7 @@ export const createApiKey = createServerFn({ method: "POST" })
     const raw = "vt_live_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
     const r = await db<{ ok: boolean; error?: string }>("createKey", { userId: context.userId, name: data.name, keyHash: await sha256(raw), prefix: raw.slice(0, 14) });
     if (!r.ok) return { ok: false as const, error: r.error ?? "Could not create key." };
+    void trackServer(context.userId, "key_created", undefined, "/dashboard");
     return { ok: true as const, key: raw };
   });
 
@@ -162,5 +166,14 @@ export const updateProfile = createServerFn({ method: "POST" })
       userId: context.userId, profile: data.profile,
     });
     if (!r.ok) return { ok: false as const, error: r.error ?? "Could not save profile." };
+    return { ok: true as const };
+  });
+
+/** Lets a user tell us which model they want next; feeds the admin "Models" demand view. */
+export const requestModel = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ text: z.string().trim().min(2).max(160) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await trackServer(context.userId, "model_request", { text: data.text }, "/dashboard");
     return { ok: true as const };
   });
