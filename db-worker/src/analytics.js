@@ -457,9 +457,66 @@ export function buildAnalytics(L, opts = {}) {
   const sev = { high: 0, medium: 1, info: 2 };
   insights.sort((a, b) => sev[a.severity] - sev[b.severity]);
 
+
+  // ---------- Growth experiments (popups) ----------
+  const experiments = (() => {
+    const out = {};
+    const ev = L.q(`SELECT user_id, kind, props, created_at FROM events WHERE kind IN ('exp_exposure','exp_click','exp_dismiss','invite_link_copied') AND user_id IS NOT NULL AND created_at >= ? ORDER BY created_at ASC LIMIT 50000`, since);
+    const refs = L.q(`SELECT inviter_id, created_at, qualified_at FROM referrals`);
+    const sess = L.q(`SELECT user_id, started_at, claimed FROM watch_sessions WHERE started_at >= ?`, since);
+    const after = (rows, uid, at, key = "created_at") => rows.filter((r) => (r.user_id ?? r.inviter_id) === uid && r[key] >= at);
+    const exposures = {};
+    for (const e of ev) {
+      if (e.kind !== "exp_exposure") continue;
+      let p; try { p = JSON.parse(e.props ?? "{}"); } catch { continue; }
+      if (!p.exp || !p.variant) continue;
+      const m = (exposures[p.exp] ??= new Map());
+      if (!m.has(e.user_id)) m.set(e.user_id, { variant: p.variant, at: e.created_at });
+    }
+    const z = (x1, n1, x2, n2) => {
+      if (!n1 || !n2) return 0;
+      const p1 = x1 / n1, p2 = x2 / n2, pp = (x1 + x2) / (n1 + n2), se = Math.sqrt(pp * (1 - pp) * (1 / n1 + 1 / n2));
+      return se ? (p1 - p2) / se : 0;
+    };
+    for (const [exp, m] of Object.entries(exposures)) {
+      const rowsBy = {};
+      for (const [uid, x] of m) {
+        const r = (rowsBy[x.variant] ??= { variant: x.variant, exposed: 0, clicked: 0, dismissed: 0, copied: 0, referrals: 0, qualified: 0, watched: 0, earned: 0 });
+        r.exposed++;
+        const mine = ev.filter((e) => e.user_id === uid && e.created_at >= x.at);
+        const has = (kind) => mine.some((e) => { if (e.kind !== kind) return false; if (kind === "invite_link_copied") return true; try { return JSON.parse(e.props ?? "{}").exp === exp; } catch { return false; } });
+        if (has("exp_click")) r.clicked++;
+        if (has("exp_dismiss")) r.dismissed++;
+        if (exp === "invite_pop") {
+          if (mine.some((e) => e.kind === "invite_link_copied")) r.copied++;
+          const rr = refs.filter((q) => q.inviter_id === uid && q.created_at >= x.at);
+          if (rr.length) r.referrals++;
+          if (rr.some((q) => q.qualified_at)) r.qualified++;
+        } else {
+          const day = new Date(Date.parse(x.at) + 86400000).toISOString();
+          const ss = sess.filter((q) => q.user_id === uid && q.started_at >= x.at && q.started_at <= day);
+          if (ss.length) r.watched++;
+          if (ss.some((q) => Number(q.claimed))) r.earned++;
+        }
+      }
+      const primary = exp === "invite_pop" ? "copied" : "watched";
+      const rows = Object.values(rowsBy).map((r) => ({ ...r, primaryRate: pct(r[primary], r.exposed) }));
+      const control = rows.find((r) => r.variant === "control");
+      for (const r of rows) {
+        r.vsControl = null;
+        if (control && r !== control) {
+          const zz = z(r[primary], r.exposed, control[primary], control.exposed);
+          r.vsControl = { liftPts: Math.round((r.primaryRate - control.primaryRate) * 10) / 10, z: Math.round(zz * 100) / 100, confident: r.exposed >= 30 && control.exposed >= 30 && Math.abs(zz) >= 1.96 };
+        }
+      }
+      out[exp] = { primary, rows: rows.sort((a, b) => a.variant.localeCompare(b.variant)) };
+    }
+    return out;
+  })();
+
   return {
     generatedAt: new Date(now).toISOString(), windowDays, overview, series, funnels: { earn, spend, retain }, cohorts, avgRet, segments,
-    watch, api, audience, traffic, economics, insights,
+    watch, api, audience, traffic, economics, experiments, insights,
     users: rows.map((u) => ({ id: u.id, segment: u.segment, inactiveDays: u.inactiveDays, starts: u.starts, completes: u.completes, claims: u.claims, apiCalls: u.apiCalls, daysActive: u.daysActiveCount, device: u.device, source: u.source })),
   };
 }

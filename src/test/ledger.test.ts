@@ -110,3 +110,41 @@ describe("watch → heartbeat → claim (real ledger)", () => {
     expect(L.heartbeat({ userId: uid, sessionId: s.sessionId, nonce: s.nonce, seq: 1, visible: true, focused: true, playing: true })).toMatchObject({ ok: false, error: "REPLAY" });
   });
 });
+
+describe("timed invite boost (real payout)", () => {
+  function setup() {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-29T12:00:00Z"));
+    const L = makeLedger();
+    const mk = (email: string) => { const a = L.auth({ email, sub: "g-" + email, provider: "google", signupBonusTokens: 10_000 }); const id = a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, email).id; L.run(`UPDATE users SET discord_id = ? WHERE id = ?`, "d-" + id, id); return id as string; };
+    const inviter = mk("inv@example.com"); const friend = mk("fr@example.com");
+    L.run(`UPDATE users SET invited_by = ? WHERE id = ?`, inviter, friend);
+    L.run(`INSERT INTO referrals (id, inviter_id, invited_id, reward_tokens, owner_link, created_at) VALUES ('r1', ?, ?, 25000, 0, ?)`, inviter, friend, new Date().toISOString());
+    return { L, inviter, friend };
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it("pays the inviter 2x only while the boost is running", () => {
+    const { L, inviter, friend } = setup();
+    const b = L.inviteBoost({ userId: inviter, hours: 24, start: true });
+    expect(Date.parse(b.until)).toBeGreaterThan(Date.now());
+    const before = L.userById(inviter).credits;
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000 })).toBe(75_000);
+    expect(L.userById(inviter).credits - before).toBe(50_000);
+    expect(L.userById(friend).credits).toBe(10_000 + 25_000);
+  });
+  it("pays the normal amount once the boost has expired", () => {
+    const { L, inviter, friend } = setup();
+    L.inviteBoost({ userId: inviter, hours: 24, start: true });
+    vi.advanceTimersByTime(25 * 3600_000);
+    const before = L.userById(inviter).credits;
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000 })).toBe(50_000);
+    expect(L.userById(inviter).credits - before).toBe(25_000);
+  });
+  it("cannot be restarted or started without start:true", () => {
+    const { L, inviter } = setup();
+    expect(L.inviteBoost({ userId: inviter, hours: 24 }).until).toBeNull();
+    const first = L.inviteBoost({ userId: inviter, hours: 24, start: true }).until;
+    vi.advanceTimersByTime(48 * 3600_000);
+    expect(L.inviteBoost({ userId: inviter, hours: 24, start: true }).until).toBe(first);
+  });
+});

@@ -4,10 +4,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { fetchMe } from "@/lib/auth-client";
-import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, MODELS, tokenCostForModel } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, MODELS } from "@/lib/rules";
 import { updateProfile } from "@/lib/api/platform.functions";
 import { formatUsd } from "@/lib/money";
-import { HowItWorks, PlainTruth, LiveProof, Maker, Faq } from "@/components/tf/TrustSections";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -156,48 +155,50 @@ function Index() {
   const current = QUESTIONS[step]!;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-hero">
+    <div className="home-craft flex min-h-[100dvh] flex-col">
       <SiteHeader tokens={signedIn ? tokens : null} />
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-5 py-8 sm:py-12">
-        <div className="grid items-center gap-8 md:grid-cols-[1.1fr_1fr] md:gap-12">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-5 py-10 sm:py-16">
+        <div className="grid items-center gap-12 md:grid-cols-[1.15fr_1fr]">
           <div>
-            <p className="eyebrow text-primary">Watch tech videos / earn AI credit</p>
-            <h1 className="mt-4 font-display text-[clamp(2.2rem,5vw,3.5rem)] text-balance font-semibold leading-[1.04] tracking-[-0.02em]">
-              Watch a short tech video. Get AI credit for it.
+            <p className="eyebrow text-primary">Watch · Earn · Build</p>
+            <h1 className="serif mt-5 text-[clamp(3rem,8vw,6rem)] font-medium leading-[0.95] tracking-[-0.02em]">
+              Watch a video.<br /><span className="brass-text">Get AI credit.</span>
             </h1>
-            <p className="mt-5 max-w-lg text-[16px] leading-7 text-foreground/80">
-              Every verified video adds {rewardLabel} to your balance. Spend it on AI models in chat or through an OpenAI-compatible API. It's credit for AI usage, not withdrawable cash, and we say so up front.
+            <p className="mt-6 max-w-md text-[17px] leading-7 text-foreground/75">
+              {rewardLabel} per video. Spend it on {Object.keys(MODELS).length} models, in chat or by API.
             </p>
-            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button variant="hero" size="lg" className="h-12 w-full px-8 sm:w-fit" onClick={goWatch}>
+            <div className="mt-9 flex flex-wrap items-center gap-6">
+              <button type="button" className="brass-pill" onClick={goWatch}>
                 {signedIn ? "Keep watching" : `Start with ${formatUsd(SIGNUP_BONUS_TOKENS)} free`}
-              </Button>
-              <a href="#how" className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground">How it works ↓</a>
-            </div>
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1 eyebrow">
-              <span>No card</span><span>Discord or Google</span><span>One account per person</span>
+              </button>
+              <Link to="/about" className="eyebrow hover:text-foreground">How it works →</Link>
             </div>
           </div>
           <HeroVisual rewardLabel={rewardLabel} bonusLabel={formatUsd(SIGNUP_BONUS_TOKENS)} />
         </div>
+
+        <div className="mt-16 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            [formatUsd(SIGNUP_BONUS_TOKENS), "free on sign-up"],
+            [rewardLabel, "per video"],
+            [String(Object.values(MODELS).filter((m) => m.provider === "raycode").length), "GPT models"],
+            ["∞", "videos a day"],
+          ].map(([n, l]) => (
+            <div key={l} className="plaque">
+              <p className="serif text-[40px] font-medium leading-none">{n}</p>
+              <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] opacity-80">{l}</p>
+            </div>
+          ))}
+        </div>
+
+        <ModelShelf />
       </main>
 
-      <ModelShelf />
-
-      <div id="how" className="mx-auto w-full max-w-5xl px-5">
-        <HowItWorks />
-        <PlainTruth />
-        <LiveProof />
-        <Maker />
-        <Faq />
-      </div>
-
       <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-5 py-5 eyebrow sm:flex-row sm:items-center sm:justify-between">
-          <span>© {new Date().getFullYear()} Videotron</span>
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 eyebrow">
+          <span>© {new Date().getFullYear()} Videotron · Credit for AI use, not cash</span>
           <div className="flex gap-5">
-            <Link to="/watch" className="hover:text-foreground">Watch</Link>
             <Link to="/chat" className="hover:text-foreground">Chat</Link>
             <Link to="/docs" className="hover:text-foreground">Docs</Link>
             <Link to="/about" className="hover:text-foreground">About</Link>
@@ -228,43 +229,18 @@ function Index() {
 
 function HeroVisual({ rewardLabel, bonusLabel }: { rewardLabel: string; bonusLabel: string }) {
   return (
-    <div className="relative mx-auto w-full max-w-md md:max-w-none">
+    <div className="mx-auto w-full max-w-md md:max-w-none">
       <div className="panel overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <span className="eyebrow">Your balance</span>
-          <span className="flex items-center gap-1.5 eyebrow text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary" /> Verified</span>
-        </div>
-        <div className="px-4 pb-4 pt-5">
-          <div className="flex items-end justify-between">
-            <div>
-              <p className="font-display text-[44px] font-semibold leading-none tracking-[-0.02em]">{bonusLabel}</p>
-              <p className="mt-2 text-[12px] text-muted-foreground">free on sign-up, no card</p>
-            </div>
-            <div className="text-right">
-              <p className="font-display text-[22px] font-semibold text-primary">+{rewardLabel}</p>
-              <p className="mt-1 text-[12px] text-muted-foreground">per verified video</p>
-            </div>
+        <div className="flex items-end justify-between px-5 pb-5 pt-6">
+          <div>
+            <p className="eyebrow">Balance</p>
+            <p className="serif mt-2 text-[64px] font-medium leading-none">{bonusLabel}</p>
           </div>
-          <ol className="mt-5 grid grid-cols-3 gap-2 text-[12px]">
-            {[["1", "Watch", "a short tech video"], ["2", "Answer", "one quick question"], ["3", "Spend", "in chat or API"]].map(([n, t, d]) => (
-              <li key={n} className="rounded-[4px] border border-border bg-background/60 p-3">
-                <span className="font-mono text-[10px] text-primary">0{n}</span>
-                <p className="mt-1 font-display text-[14px] font-semibold">{t}</p>
-                <p className="mt-0.5 leading-4 text-muted-foreground">{d}</p>
-              </li>
-            ))}
-          </ol>
+          <p className="serif pb-1 text-[28px] italic text-primary">+{rewardLabel}</p>
         </div>
-      </div>
-      <div className="panel mt-3 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-          <span className="eyebrow">OpenAI-compatible API</span>
-          <span className="eyebrow">drop-in</span>
-        </div>
-        <pre className="overflow-x-auto px-4 py-3 font-mono text-[11.5px] leading-6 text-foreground/85"><code>{`curl https://videotron.dev/api/public/v1/chat/completions \\
+        <pre className="overflow-x-auto border-t border-border px-5 py-4 font-mono text-[11.5px] leading-6 text-foreground/80"><code>{`curl videotron.dev/api/public/v1/chat/completions \\
   -H "Authorization: Bearer vt_live_..." \\
-  -d '{"model":"gpt-5.4-mini",
-       "messages":[{"role":"user","content":"hi"}]}'`}</code></pre>
+  -d '{"model":"gpt-5.4-mini","messages":[...]}'`}</code></pre>
       </div>
     </div>
   );
@@ -272,33 +248,15 @@ function HeroVisual({ rewardLabel, bonusLabel }: { rewardLabel: string; bonusLab
 
 const SHELF = Object.keys(MODELS).filter((id) => MODELS[id as keyof typeof MODELS].provider === "raycode" && !id.startsWith("videotron-")) as (keyof typeof MODELS)[];
 function ModelShelf() {
-  const total = Object.keys(MODELS).length;
   return (
-    <section className="mx-auto w-full max-w-5xl px-5 py-10 sm:py-14">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="eyebrow text-primary">Models</p>
-          <h2 className="mt-2 font-display text-[clamp(1.6rem,3.4vw,2.3rem)] font-semibold leading-tight tracking-[-0.01em]">{total} models. One balance.</h2>
-        </div>
-        <p className="max-w-sm text-[13px] leading-5 text-muted-foreground">{SHELF.length} GPT models shown. Cost shown is for a typical message, counted in videos. Small models cost a fraction of one.</p>
+    <div className="mt-14">
+      <p className="eyebrow">Models</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {SHELF.map((id) => (
+          <span key={id} className="rounded-full border border-border px-3.5 py-1.5 font-mono text-[11px] text-foreground/80 transition-colors hover:border-primary hover:text-primary">{MODELS[id].label}</span>
+        ))}
       </div>
-      <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-        {SHELF.map((id) => {
-          const m = MODELS[id];
-          const ads = Math.max(0.1, Math.round((tokenCostForModel(id, 1200) / REWARD_TOKENS_PER_AD) * 10) / 10);
-          return (
-            <div key={id} className="panel group p-3.5 transition-colors hover:border-primary">
-              <p className="truncate font-display text-[15px] font-semibold">{m.label}</p>
-              <p className="mt-1 line-clamp-1 text-[11.5px] text-muted-foreground">{m.desc}</p>
-              <p className="mt-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em]">
-                <span className="text-primary">~{ads} video{ads === 1 ? "" : "s"}/msg</span>
-                {"vision" in m && m.vision ? <span className="text-muted-foreground">Vision</span> : null}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+    </div>
   );
 }
 

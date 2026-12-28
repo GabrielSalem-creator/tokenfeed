@@ -1,5 +1,6 @@
 import { createFileRoute, redirect, Outlet } from "@tanstack/react-router";
 import { fetchMe } from "@/lib/auth-client";
+import { GrowthPopups } from "@/components/tf/GrowthPopups";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -9,5 +10,5 @@ export const Route = createFileRoute("/_authenticated")({
     if (!me.user) throw redirect({ to: "/auth", search: { next: location.pathname } });
     return { me };
   },
-  component: () => <Outlet />,
+  component: () => (<><Outlet /><GrowthPopups /></>),
 });

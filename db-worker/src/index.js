@@ -151,6 +151,7 @@ export class Ledger extends DurableObject {
       ["users", "discord_id", "discord_id TEXT"],
       ["users", "discord_username", "discord_username TEXT"],
       ["users", "joined_guild", "joined_guild INTEGER NOT NULL DEFAULT 0"],
+      ["users", "invite_boost_until", "invite_boost_until TEXT"],
       ["users", "last_login_at", "last_login_at TEXT"],
       ["users", "referred_by", "referred_by TEXT"],
       ["users", "owner_link_signup", "owner_link_signup INTEGER NOT NULL DEFAULT 0"],
@@ -454,17 +455,20 @@ export class Ledger extends DurableObject {
     const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 25000)));
     if (!reward) return 0;
     const now = nowIso();
+    // A live "double invite bonus" offer (see inviteBoost): the inviter gets 2x if it is still running.
+    const boosted = !!inviter.invite_boost_until && inviter.invite_boost_until > now;
+    const inviterReward = boosted ? reward * 2 : reward;
     this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, u.id);
-    this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, inviter.id);
-    for (const uid of [u.id, inviter.id]) {
+    this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, inviterReward, inviter.id);
+    for (const [uid, amount] of [[u.id, reward], [inviter.id, inviterReward]]) {
       this.run(
         `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,NULL,'REFERRAL',NULL,0,?)`,
-        rid("cred"), uid, "referral", reward, now,
+        rid("cred"), uid, "referral", amount, now,
       );
     }
-    this.run(`UPDATE referrals SET qualified_at = ?, payout_tokens = ? WHERE id = ?`, now, reward * 2, ref.id);
-    this.logEvent({ kind: "referral_qualified", detail: `inviter=${inviter.id} invited=${u.id} reward=${reward} each` });
-    return reward * 2;
+    this.run(`UPDATE referrals SET qualified_at = ?, payout_tokens = ? WHERE id = ?`, now, reward + inviterReward, ref.id);
+    this.logEvent({ kind: "referral_qualified", detail: `inviter=${inviter.id} invited=${u.id} reward=${reward} inviter_reward=${inviterReward}${boosted ? " boosted" : ""}` });
+    return reward + inviterReward;
   }
 
   /**
@@ -1489,6 +1493,18 @@ export class Ledger extends DurableObject {
     return { ok: true };
   }
 
+  /** Starts a one-time timed invite boost (idempotent) or just reads it. */
+  inviteBoost(p) {
+    const u = this.userById(p.userId);
+    if (!u) return { until: null };
+    if (p.start && !u.invite_boost_until) {
+      const until = new Date(Date.now() + Math.max(1, Math.min(72, Number(p.hours ?? 24))) * 3600_000).toISOString();
+      this.run(`UPDATE users SET invite_boost_until = ? WHERE id = ?`, until, u.id);
+      return { until };
+    }
+    return { until: u.invite_boost_until ?? null };
+  }
+
   syncAds(p) {
     let added = 0;
     for (const a of p.ads ?? []) {
@@ -1938,6 +1954,7 @@ export class Ledger extends DurableObject {
       case "adminUpdateAd": return this.adminUpdateAd(p);
       case "adminSaveSettings": return this.adminSaveSettings(p);
       case "syncAds": return this.syncAds(p);
+      case "inviteBoost": return this.inviteBoost(p);
       case "agentConfig": return this.agentConfig();
       case "agentSetConfig": return this.agentSetConfig(p);
       case "agentSnapshot": return this.agentSnapshot();

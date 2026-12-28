@@ -3,6 +3,7 @@ import { SiteHeader } from "@/components/tf/SiteHeader";
 import { BRAND } from "@/lib/brand";
 import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, PREMIUM_UNLOCK_ADS, PREMIUM_UNLOCK_INVITES } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
+import { HowItWorks, PlainTruth, LiveProof, Faq } from "@/components/tf/TrustSections";
 
 export const Route = createFileRoute("/about")({
   head: () => ({ meta: [
@@ -59,6 +60,12 @@ function About() {
           </p>
         </Block>
       </main>
+      <div className="mx-auto w-full max-w-5xl px-5 pb-10">
+        <HowItWorks />
+        <PlainTruth />
+        <LiveProof />
+        <Faq />
+      </div>
     </div>
   );
 }

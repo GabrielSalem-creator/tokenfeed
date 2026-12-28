@@ -303,6 +303,36 @@ export function AnalyticsPanel() {
         </Card>
       </div>
 
+      <Card title="Growth experiments" sub="Each user is assigned one variant for good. Control sees nothing, so lifts are real. A result only counts as confident with 30+ users per arm and z of 1.96 or more.">
+        {!d.experiments || !Object.keys(d.experiments).length ? (
+          <p className="text-xs text-muted-foreground">Collecting. Popups start logging exposure after the next deploy and show up here.</p>
+        ) : (
+          <div className="space-y-6">
+            {Object.entries(d.experiments as Record<string, any>).map(([exp, e]) => (
+              <div key={exp}>
+                <p className="eyebrow mb-2">{exp === "invite_pop" ? "Invite popup (goal: copied the invite link)" : "Low-balance popup (goal: watched a video within 24h)"}</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[520px] text-xs">
+                    <thead><tr className="text-left text-muted-foreground"><th className="py-1 pr-3">Variant</th><th className="pr-3">Exposed</th><th className="pr-3">Clicked</th><th className="pr-3">{exp === "invite_pop" ? "Copied" : "Watched"}</th><th className="pr-3">{exp === "invite_pop" ? "Invited anyone" : "Earned"}</th>{exp === "invite_pop" && <th className="pr-3">Friend verified</th>}<th>vs control</th></tr></thead>
+                    <tbody>
+                      {(e.rows as any[]).map((r) => (
+                        <tr key={r.variant} className="border-t border-border">
+                          <td className="py-1.5 pr-3 font-mono">{r.variant}</td><td className="pr-3">{r.exposed}</td><td className="pr-3">{r.clicked}</td>
+                          <td className="pr-3">{exp === "invite_pop" ? r.copied : r.watched} <span className="text-muted-foreground">({r.primaryRate}%)</span></td>
+                          <td className="pr-3">{exp === "invite_pop" ? r.referrals : r.earned}</td>
+                          {exp === "invite_pop" && <td className="pr-3">{r.qualified}</td>}
+                          <td>{r.vsControl ? <span className={r.vsControl.confident ? (r.vsControl.liftPts > 0 ? "text-primary" : "text-hot") : "text-muted-foreground"}>{r.vsControl.liftPts > 0 ? "+" : ""}{r.vsControl.liftPts} pts {r.vsControl.confident ? "· confident" : "· not enough data"}</span> : "baseline"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
       <Card title="Videos to fix or drop" sub="Lowest finish rate first (3+ starts). Replace these in the Videos tab.">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-xs">

@@ -182,3 +182,14 @@ export const requestModel = createServerFn({ method: "POST" })
     await trackServer(context.userId, "model_request", { text: data.text }, "/dashboard");
     return { ok: true as const };
   });
+
+/** Starts (once) or reads the real 24h invite boost. Only users assigned to the "timed" variant can start one. */
+export const inviteBoost = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ start: z.boolean().optional() }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const { expVariant, BOOST_HOURS } = await import("@/lib/experiments");
+    const allowed = expVariant(context.userId, "invite_pop") === "timed";
+    const r = await db<{ until: string | null }>("inviteBoost", { userId: context.userId, hours: BOOST_HOURS, start: !!data.start && allowed });
+    return { until: r?.until ?? null };
+  });

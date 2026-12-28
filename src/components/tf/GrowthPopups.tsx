@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useLocation } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { fetchMe, type MeUser } from "@/lib/auth-client";
+import { expVariant, BOOST_HOURS } from "@/lib/experiments";
+import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { formatUsd } from "@/lib/money";
+import { track } from "@/lib/track";
+import { inviteBoost } from "@/lib/api/platform.functions";
+
+const hoursAgo = (key: string) => { try { return (Date.now() - Number(localStorage.getItem(key) ?? 0)) / 3.6e6; } catch { return 999; } };
+const stamp = (key: string) => { try { localStorage.setItem(key, String(Date.now())); } catch { /* ignore */ } };
+
+function fmtLeft(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
+}
+
+type Kind = { exp: "invite_pop" | "low_balance"; variant: string };
+
+/** One popup at most per page load. Shows the right strategy for the user's variant and logs exposure either way. */
+export function GrowthPopups() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const boost = useServerFn(inviteBoost);
+  const [me, setMe] = useState<MeUser | null>(null);
+  const [open, setOpen] = useState<Kind | null>(null);
+  const [until, setUntil] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const decided = useRef(false);
+
+  useEffect(() => { void fetchMe().then((r) => setMe(r.user)); }, []);
+
+  useEffect(() => {
+    if (!me || decided.current || me.blocked) return;
+    if (loc.pathname.startsWith("/admin")) return;
+    // Don't interrupt a video; the timer and proof step need full attention.
+    if (loc.pathname.startsWith("/watch")) return;
+    decided.current = true;
+
+    const lowBalance = me.credits < 3000;
+    if (lowBalance && hoursAgo("vt_lowbal_at") > 12) {
+      const variant = expVariant(me.id, "low_balance");
+      stamp("vt_lowbal_at");
+      track("exp_exposure", { exp: "low_balance", variant, balance: me.credits });
+      if (variant !== "control") setOpen({ exp: "low_balance", variant });
+      return;
+    }
+    if (me.ads_watched >= 1 && hoursAgo("vt_invpop_at") > 24) {
+      const variant = expVariant(me.id, "invite_pop");
+      stamp("vt_invpop_at");
+      track("exp_exposure", { exp: "invite_pop", variant, ads: me.ads_watched });
+      if (variant === "control") return;
+      if (variant === "timed") {
+        void boost({ data: { start: true } }).then((r) => { if (r.until) { setUntil(Date.parse(r.until)); setOpen({ exp: "invite_pop", variant }); } }).catch(() => undefined);
+      } else setOpen({ exp: "invite_pop", variant });
+    }
+  }, [me, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (!until) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [until]);
+
+  if (!open || !me) return null;
+  const close = () => { track("exp_dismiss", { exp: open.exp, variant: open.variant }); setOpen(null); };
+  const go = (to: "/dashboard" | "/watch" | "/chat") => { track("exp_click", { exp: open.exp, variant: open.variant }); setOpen(null); nav({ to }); };
+  const left = until ? until - now : 0;
+  const expired = open.variant === "timed" && until != null && left <= 0;
+  const bonus = formatUsd(INVITER_BONUS_TOKENS);
+
+  let title = "", body = "", cta = "", dest: "/dashboard" | "/watch" | "/chat" = "/dashboard";
+  if (open.exp === "invite_pop") {
+    dest = "/dashboard";
+    if (open.variant === "timed" && !expired) {
+      title = `Double invite bonus: ${formatUsd(INVITER_BONUS_TOKENS * 2)} each`;
+      body = `For the next ${BOOST_HOURS} hours you get ${formatUsd(INVITER_BONUS_TOKENS * 2)} (not ${bonus}) for every friend who joins and verifies their first video in that time. They still get ${bonus}.`;
+      cta = "Get my invite link";
+    } else {
+      title = `Invite a friend, you both get ${bonus}`;
+      body = `When they join, link Discord and verify their first video, you each get ${bonus} of credit.`;
+      cta = "Get my invite link";
+    }
+  } else if (open.variant === "watch_cta") {
+    title = "Almost out of credit"; body = "Two quick videos add enough for several more messages."; cta = "Watch 2 videos"; dest = "/watch";
+  } else {
+    title = "Keep your chat going"; body = "Your balance is low. A short video tops it up so you can continue where you left off."; cta = "Top up with a video"; dest = "/watch";
+  }
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-[90] flex justify-center p-3 sm:bottom-6 sm:right-6 sm:left-auto sm:justify-end" role="dialog" aria-label={title}>
+      <div className="panel w-full max-w-sm p-5 shadow-2xl animate-vt-rise">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            {open.variant === "timed" && !expired && until && <p className="eyebrow text-primary">Ends in {fmtLeft(left)}</p>}
+            <h3 className="mt-1 font-display text-[19px] font-semibold leading-tight">{title}</h3>
+          </div>
+          <button onClick={close} aria-label="Close" className="eyebrow hover:text-foreground">✕</button>
+        </div>
+        <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{body}</p>
+        <div className="mt-4 flex items-center gap-3">
+          <button className="h-10 flex-1 bg-foreground px-4 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-card hover:bg-primary" onClick={() => go(dest)}>{cta}</button>
+          <button className="eyebrow hover:text-foreground" onClick={close}>Later</button>
+        </div>
+      </div>
+    </div>
+  );
+}

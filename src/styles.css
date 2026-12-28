@@ -262,3 +262,35 @@
 .panel:hover { border-color: color-mix(in oklab, var(--primary) 35%, var(--border)); }
 .dark .google-btn:hover { background: var(--accent); }
 .dark img.brand-invert { filter: invert(1) hue-rotate(180deg); }
+
+/* Home page: editorial dark-green + brass look. Scoped, so the app keeps its own theme. */
+.home-craft {
+  --background: #0a120e; --foreground: #f1ead9; --card: #101b15; --card-foreground: #f1ead9;
+  --popover: #101b15; --popover-foreground: #f1ead9;
+  --primary: #d6b36e; --primary-foreground: #1a1405; --signal: #d6b36e; --signal-soft: #d6b36e22;
+  --secondary: #14221a; --secondary-foreground: #f1ead9; --muted: #14221a; --muted-foreground: #9aa595;
+  --accent: #14221a; --accent-foreground: #f1ead9; --border: #24352b; --input: #2a3d31; --ring: #d6b36e;
+  --ink: #f1ead9;
+  background:
+    radial-gradient(60rem 28rem at 70% -5%, rgba(214,179,110,0.10), transparent 60%),
+    radial-gradient(40rem 30rem at 0% 20%, rgba(40,90,60,0.22), transparent 60%),
+    #0a120e;
+  color: var(--foreground);
+  color-scheme: dark;
+}
+.home-craft .serif { font-family: "Cormorant Garamond", ui-serif, Georgia, serif; }
+.home-craft .brass-text { color: #d6b36e; font-style: italic; }
+.brass-pill {
+  display: inline-flex; align-items: center; justify-content: center; height: 3rem; padding: 0 1.9rem; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: #1a1405;
+  background: linear-gradient(135deg, #f0d79b 0%, #d6b36e 45%, #a98239 100%); box-shadow: 0 10px 30px -10px rgba(214,179,110,0.55);
+  transition: transform .15s, box-shadow .15s;
+}
+.brass-pill:hover { transform: translateY(-1px); box-shadow: 0 14px 34px -10px rgba(214,179,110,0.7); }
+.plaque {
+  position: relative; border-radius: 6px; padding: 1.1rem 1.15rem 1.2rem;
+  background: linear-gradient(135deg, #e7cd90 0%, #c9a257 50%, #9a7634 100%); color: #1a1405;
+  box-shadow: 0 18px 40px -22px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.35);
+}
+.plaque::before, .plaque::after { content: ""; position: absolute; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: rgba(26,20,5,0.35); }
+.plaque::before { left: 8px; } .plaque::after { right: 8px; }

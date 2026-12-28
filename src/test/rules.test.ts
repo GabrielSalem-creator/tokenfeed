@@ -144,3 +144,15 @@ describe("youtube shorts feed", () => {
     expect(ads[0]).toMatchObject({ platform: "youtube", embed_id: "dQw4w9WgXcQ", company: "NVIDIA", description: "Cool & new" });
   });
 });
+
+import { expVariant, EXPERIMENTS } from "@/lib/experiments";
+describe("experiment assignment", () => {
+  it("is stable per user and experiment", () => {
+    expect(expVariant("user-1", "invite_pop")).toBe(expVariant("user-1", "invite_pop"));
+  });
+  it("splits users roughly evenly across variants", () => {
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 3000; i++) { const v = expVariant("u" + i, "invite_pop"); counts[v] = (counts[v] ?? 0) + 1; }
+    for (const v of EXPERIMENTS.invite_pop.variants) expect(counts[v]).toBeGreaterThan(850);
+  });
+});

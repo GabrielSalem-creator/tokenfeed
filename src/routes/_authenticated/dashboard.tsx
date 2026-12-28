@@ -140,6 +140,7 @@ function Dashboard() {
               if (!inviteCode) return;
               track("invite_copied");
               void navigator.clipboard.writeText(`${window.location.origin}/invite/${inviteCode}`);
+              track("invite_link_copied");
               toast.success("Invite link copied");
             }}>Copy link</Button>
           </div>
