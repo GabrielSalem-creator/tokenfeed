@@ -8,7 +8,7 @@ describe("earning rules", () => {
   it("requires 60 seconds of watching", () => expect(MIN_WATCH_SECONDS).toBe(60));
   it("requires 60 typed characters", () => expect(MIN_RESPONSE_CHARS).toBe(60));
   it("requires 10 words", () => expect(MIN_RESPONSE_WORDS).toBe(10));
-  it("caps at 50 ads per day", () => expect(DAILY_AD_LIMIT).toBe(50));
+  it("has no practical daily cap", () => expect(DAILY_AD_LIMIT).toBeGreaterThanOrEqual(100_000));
   it("accepts a typed answer", () => expect(looksHumanTyped(good, good.length)).toBeNull());
   it("rejects pasted answers", () => expect(looksHumanTyped(good, 3)).not.toBeNull());
   it("rejects keyboard mashing", () => { const t = "asdfghjkl qwrtyp zxcvbnm sdfghj kkkkkkk lkjhgf"; expect(looksHumanTyped(t, t.length)).not.toBeNull(); });
@@ -132,5 +132,15 @@ describe("OpenCode hidden prompt", () => {
   it("leaves honest small prompts alone", () => {
     const u = { prompt_tokens: 10, completion_tokens: 5 };
     expect(billableTokens(capHiddenPrompt(u, [{ role: "user", content: "x".repeat(400) }]))).toBe(15);
+  });
+});
+
+import { parseShortsFeed } from "@/lib/api/ytsync.server";
+describe("youtube shorts feed", () => {
+  it("parses entries into ads", () => {
+    const xml = `<feed><entry><yt:videoId>dQw4w9WgXcQ</yt:videoId><title>Cool &amp; new</title><author><name>NVIDIA</name></author></entry><entry><title>no id</title></entry></feed>`;
+    const ads = parseShortsFeed(xml, "X");
+    expect(ads).toHaveLength(1);
+    expect(ads[0]).toMatchObject({ platform: "youtube", embed_id: "dQw4w9WgXcQ", company: "NVIDIA", description: "Cool & new" });
   });
 });

@@ -161,6 +161,16 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
           }
         }
 
+        // Already in the server (joined by invite earlier, or the bot is not set up)?
+        // The user's own token can tell us with the `guilds` scope.
+        if (!joinedGuild && env.DISCORD_GUILD_ID) {
+          const g = await discordApi<{ id?: string }[]>("https://discord.com/api/users/@me/guilds", { headers: { authorization: `Bearer ${accessToken}` } }, "guild list");
+          if (g.ok && Array.isArray(g.data) && g.data.some((x) => x?.id === env.DISCORD_GUILD_ID)) {
+            joinedGuild = true;
+            void db("logEvent", { kind: "discord_already_member", detail: "detected via guilds scope" }).catch(() => undefined);
+          }
+        }
+
         const meta = await requestMeta(request);
         const info = await lookupIp(meta.ip);
         const salt = env.SESSION_SECRET ?? "";

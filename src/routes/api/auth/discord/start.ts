@@ -38,7 +38,7 @@ export const Route = createFileRoute("/api/auth/discord/start")({
         auth.searchParams.set("response_type", "code");
         auth.searchParams.set("client_id", env.DISCORD_CLIENT_ID);
         auth.searchParams.set("redirect_uri", redirectUri);
-        auth.searchParams.set("scope", "identify email guilds.join");
+        auth.searchParams.set("scope", "identify email guilds guilds.join");
         auth.searchParams.set("state", state);
         auth.searchParams.set("prompt", "consent");
 

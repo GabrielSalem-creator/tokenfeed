@@ -221,6 +221,16 @@ export const syncFromX = createServerFn({ method: "POST" })
     return { ok: r.errors.length === 0, error: r.errors.join("\n") || undefined, added: r.added };
   });
 
+export const syncYouTube = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ channelIds: z.array(z.string().regex(/^UC[\w-]{22}$/)).max(40).optional() }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    assertAdmin(context.isAdmin);
+    const { syncYouTubeShorts } = await import("./ytsync.server");
+    const r = await syncYouTubeShorts(data.channelIds ?? []);
+    return { ok: r.errors.length === 0 || r.added > 0, added: r.added, seen: r.seen, error: r.errors.join("\n") || undefined };
+  });
+
 export const adjustTokens = adjustCredits;
 
 export type AdminAnalytics = {

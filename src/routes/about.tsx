@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { BRAND } from "@/lib/brand";
-import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, DAILY_AD_LIMIT, PREMIUM_UNLOCK_ADS, PREMIUM_UNLOCK_INVITES } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, PREMIUM_UNLOCK_ADS, PREMIUM_UNLOCK_INVITES } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 
 export const Route = createFileRoute("/about")({
@@ -35,7 +35,7 @@ function About() {
         {BRAND.founderStory && <p className="mt-5 text-[16px] leading-8">{BRAND.founderStory}</p>}
 
         <Block title="How credit works">
-          <p>You get {formatUsd(SIGNUP_BONUS_TOKENS)} when you sign up and {formatUsd(REWARD_TOKENS_PER_AD)} for each video you watch and describe, up to {DAILY_AD_LIMIT} a day.</p>
+          <p>You get {formatUsd(SIGNUP_BONUS_TOKENS)} when you sign up and {formatUsd(REWARD_TOKENS_PER_AD)} for each video you watch and describe. There is no daily limit.</p>
           <p>That balance is <b className="text-foreground">AI credit, not withdrawable cash</b>. It pays for model calls in the site chat and through the API. Every entry is in your account ledger, and failed model calls are refunded automatically.</p>
           <p>Premium models unlock after {PREMIUM_UNLOCK_INVITES} invited people and {PREMIUM_UNLOCK_ADS} watched videos. That gate exists to keep costs sustainable while the project is small.</p>
         </Block>

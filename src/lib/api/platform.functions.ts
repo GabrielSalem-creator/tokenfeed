@@ -31,6 +31,11 @@ export const getFeed = createServerFn({ method: "GET" })
     const country = await n.clientCountry();
     const twitterOnly = !!country && TIKTOK_BLOCKED.includes(country);
     let feed = await db<FeedResult>("feed", { userId: context.userId, twitterOnly });
+    // Keep the queue full: every user can watch each video once, and there is no daily cap.
+    if (feed.organicCount < 40) {
+      const { maybeSyncYouTubeShorts } = await import("./ytsync.server");
+      if ((await maybeSyncYouTubeShorts()) > 0) feed = await db<FeedResult>("feed", { userId: context.userId, twitterOnly });
+    }
     if (feed.organicCount < 15 && cfEnv().TWITTER_BEARER_TOKEN) {
       const s = await db<{ lastXSync: number }>("settings");
       if (Date.now() - Number(s?.lastXSync ?? 0) > 20 * 60 * 1000) {

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { getPublicStats, type PublicStats } from "@/lib/api/public.functions";
 import { BRAND } from "@/lib/brand";
-import { REWARD_TOKENS_PER_AD, DAILY_AD_LIMIT, SIGNUP_BONUS_TOKENS, MIN_WATCH_SECONDS } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, MIN_WATCH_SECONDS } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 
 function Section({ eyebrow, title, children }: { eyebrow: string; title: string; children: React.ReactNode }) {
@@ -45,7 +45,7 @@ export function PlainTruth() {
           <p className="eyebrow text-primary">You get</p>
           <ul className="mt-4 space-y-2.5 text-[14px] leading-6">
             <li>{formatUsd(SIGNUP_BONUS_TOKENS)} of credit just for signing up</li>
-            <li>{formatUsd(REWARD_TOKENS_PER_AD)} of credit for every verified video, up to {DAILY_AD_LIMIT} a day</li>
+            <li>{formatUsd(REWARD_TOKENS_PER_AD)} of credit for every verified video, with no daily limit</li>
             <li>An OpenAI-compatible API and an in-site chat, paid from that credit</li>
             <li>Credit is added the moment a watch is verified. You can see every entry in your ledger</li>
           </ul>

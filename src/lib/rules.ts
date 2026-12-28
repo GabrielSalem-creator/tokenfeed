@@ -8,7 +8,8 @@ export const INVITED_BONUS_TOKENS = 25_000; // $2.50
 export const MIN_WATCH_SECONDS = 60;
 export const MIN_RESPONSE_CHARS = 60;
 export const MIN_RESPONSE_WORDS = 10;
-export const DAILY_AD_LIMIT = 50;
+/** No daily cap on videos. Abuse is handled by proof-of-watch, one account per device and one view per video. */
+export const DAILY_AD_LIMIT = 1_000_000;
 
 /** Premium models unlock after inviting at least 5 people and watching at least 10 ads. */
 export const PREMIUM_UNLOCK_INVITES = 5;

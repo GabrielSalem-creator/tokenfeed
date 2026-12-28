@@ -1028,7 +1028,7 @@ export class Ledger extends DurableObject {
         p.userId,
         today(),
       );
-      if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 50)) return { ok: false, error: "DAILY_LIMIT" };
+      if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 1000000)) return { ok: false, error: "DAILY_LIMIT" };
       const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 2_500)));
       this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
@@ -1795,7 +1795,7 @@ export class Ledger extends DurableObject {
       text: "selftest verified watch payout",
       reward,
       minSeconds: 10,
-      dailyLimit: 50,
+      dailyLimit: 1000000,
     });
     const after = Number(this.userById(p.userId)?.credits ?? 0);
     return {
