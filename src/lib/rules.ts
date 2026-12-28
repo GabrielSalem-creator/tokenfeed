@@ -120,6 +120,11 @@ export function estimatePromptTokens(messages: { role?: unknown; content?: unkno
   return estimateTokens(text) + messages.length * 4;
 }
 
+/** Credit price per 1M tokens, input and output billed the same. 10,000 credit tokens = $1. */
+export function usdPerMillionTokens(model: ModelId): number {
+  return Math.round((MODELS[model].multiplier * 1_000_000) / 10_000);
+}
+
 export function tokenCostForModel(model: ModelId, totalTokens: number): number {
   const m = MODELS[model].multiplier;
   return Math.max(1, Math.ceil(Math.max(0, totalTokens) * m));

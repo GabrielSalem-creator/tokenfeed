@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { SiteHeader } from "@/components/tf/SiteHeader";
-import { MODELS, REWARD_TOKENS_PER_AD, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
+import { MODELS, usdPerMillionTokens, REWARD_TOKENS_PER_AD, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 
 export const Route = createFileRoute("/docs")({
@@ -32,7 +32,7 @@ function Docs() {
         <p className="mt-4 max-w-2xl text-[14px] leading-7 text-muted-foreground">OpenAI-compatible chat endpoint. Every call spends your balance. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad, with no daily limit. API keys require Discord sign-in.</p>
 
         <h2 className="mt-14 font-display text-[22px] font-semibold">Models</h2>
-        <p className="mt-2 text-[13px] text-muted-foreground">Premium models unlock after {PREMIUM_UNLOCK_INVITES} invites and {PREMIUM_UNLOCK_ADS} watched ads.</p>
+        <p className="mt-2 text-[13px] text-muted-foreground">Prices are per 1M tokens, input and output billed the same, taken from your credit balance ($1 = 10,000 credit tokens). Premium models unlock after {PREMIUM_UNLOCK_INVITES} invites and {PREMIUM_UNLOCK_ADS} watched ads.</p>
         <div className="panel mt-5 overflow-hidden">
           {Object.entries(MODELS).map(([id, m]) => (
             <div key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-5 py-4 last:border-0">
@@ -41,7 +41,7 @@ function Docs() {
                 <div className="truncate font-mono text-[11px] text-muted-foreground">{id}</div>
                 <div className="text-[13px] text-muted-foreground">{m.desc}</div>
               </div>
-              <div className="shrink-0 border border-border bg-secondary px-3 py-1 font-mono text-[11px] tabular text-primary">x{m.multiplier} rate</div>
+              <div className="shrink-0 border border-border bg-secondary px-3 py-1 font-mono text-[11px] tabular text-primary">${usdPerMillionTokens(id as keyof typeof MODELS)} / 1M tokens</div>
             </div>
           ))}
         </div>
