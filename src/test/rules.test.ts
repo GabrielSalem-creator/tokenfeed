@@ -84,7 +84,7 @@ describe("token metering", () => {
 import { resolveModelId } from "@/lib/rules";
 import { raycodeBody, meterSse } from "@/lib/api/raycode.server";
 describe("raycode models", () => {
-  const ids = ["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-sol","gpt-6.1-terra","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna","gpt-5.6-sol","gpt-5.6-terra","gpt-5.5","gpt-5.4","gpt-5.4-mini","gpt-5.4-nano","gpt-5.2"];
+  const ids = ["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-sol","gpt-6.1-terra","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna","gpt-5.6-sol","gpt-5.6-terra","gpt-5.5","gpt-5.4","gpt-5.4-mini","gpt-5.4-nano","gpt-5.2","gpt-5.5-2026-04-23","gpt-5.4-2026-03-05","gpt-5.4-mini-2026-03-17","gpt-5.4-nano-2026-03-17","gpt-5.2-2025-12-11"];
   it("registers every requested model on the raycode provider", () => {
     for (const id of ids) {
       const m = (MODELS as any)[id];
@@ -94,10 +94,9 @@ describe("raycode models", () => {
       expect(m.multiplier).toBeGreaterThanOrEqual(1);
     }
   });
-  it("accepts dated snapshot ids", () => {
-    expect(resolveModelId("gpt-5.5-2026-04-23")).toBe("gpt-5.5");
-    expect(resolveModelId("gpt-5.4-nano-2026-03-17")).toBe("gpt-5.4-nano");
-    expect(resolveModelId("gpt-5.2-2025-12-11")).toBe("gpt-5.2");
+  it("lists dated snapshot ids as their own models", () => {
+    expect(resolveModelId("gpt-5.5-2026-04-23")).toBe("gpt-5.5-2026-04-23");
+    expect(resolveModelId("gpt-5.2-2025-12-11")).toBe("gpt-5.2-2025-12-11");
   });
   it("sends max_completion_tokens, never max_tokens", () => {
     const b = raycodeBody("gpt-5.4", [{ role: "user", content: "hi" }], { maxTokens: 100, stream: true });

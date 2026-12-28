@@ -74,6 +74,11 @@ export const MODELS = {
   "gpt-5.4-mini": { gateway: "gpt-5.4-mini", multiplier: 1, label: "GPT-5.4 Mini", desc: "Cheap and quick", provider: "raycode", vision: true, context: 400000 },
   "gpt-5.4-nano": { gateway: "gpt-5.4-nano", multiplier: 1, label: "GPT-5.4 Nano", desc: "Cheapest GPT, high volume", provider: "raycode", vision: true, context: 400000 },
   "gpt-5.2": { gateway: "gpt-5.2", multiplier: 2, label: "GPT-5.2", desc: "Dependable general model", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.5-2026-04-23": { gateway: "gpt-5.5-2026-04-23", multiplier: 5, label: "GPT-5.5 (2026-04-23)", desc: "Pinned snapshot of GPT-5.5", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4-2026-03-05": { gateway: "gpt-5.4-2026-03-05", multiplier: 2, label: "GPT-5.4 (2026-03-05)", desc: "Pinned snapshot of GPT-5.4", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4-mini-2026-03-17": { gateway: "gpt-5.4-mini-2026-03-17", multiplier: 1, label: "GPT-5.4 Mini (2026-03-17)", desc: "Pinned snapshot of GPT-5.4 Mini", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4-nano-2026-03-17": { gateway: "gpt-5.4-nano-2026-03-17", multiplier: 1, label: "GPT-5.4 Nano (2026-03-17)", desc: "Pinned snapshot of GPT-5.4 Nano", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.2-2025-12-11": { gateway: "gpt-5.2-2025-12-11", multiplier: 2, label: "GPT-5.2 (2025-12-11)", desc: "Pinned snapshot of GPT-5.2", provider: "raycode", vision: true, context: 400000 },
   "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
   "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },
   "muse-ember-1.1": { gateway: "opencode/muse-ember-1.1-free", multiplier: 1, label: "Muse Ember 1.1", desc: "Meta Muse Ember, reads images", provider: "opencode", vision: true },
@@ -94,11 +99,6 @@ export const MODEL_ALIASES: Record<string, ModelId> = {
   "tokenfeed-lite": "videotron-lite",
   "tokenfeed-pro": "videotron-pro",
   "tokenfeed-gpt": "videotron-gpt",
-  "gpt-5.5-2026-04-23": "gpt-5.5",
-  "gpt-5.4-2026-03-05": "gpt-5.4",
-  "gpt-5.4-mini-2026-03-17": "gpt-5.4-mini",
-  "gpt-5.4-nano-2026-03-17": "gpt-5.4-nano",
-  "gpt-5.2-2025-12-11": "gpt-5.2",
 };
 
 export function resolveModelId(id: string): ModelId | null {

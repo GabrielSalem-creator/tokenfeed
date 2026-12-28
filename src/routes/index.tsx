@@ -270,7 +270,7 @@ function HeroVisual({ rewardLabel, bonusLabel }: { rewardLabel: string; bonusLab
   );
 }
 
-const SHELF = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-6-luna", "videotron-opus", "deepseek-v4.1-flash", "big-pickle", "muse-ember-1.1"] as const;
+const SHELF = Object.keys(MODELS).filter((id) => MODELS[id as keyof typeof MODELS].provider === "raycode" && !id.startsWith("videotron-")) as (keyof typeof MODELS)[];
 function ModelShelf() {
   const total = Object.keys(MODELS).length;
   return (
@@ -280,7 +280,7 @@ function ModelShelf() {
           <p className="eyebrow text-primary">Models</p>
           <h2 className="mt-2 font-display text-[clamp(1.6rem,3.4vw,2.3rem)] font-semibold leading-tight tracking-[-0.01em]">{total} models. One balance.</h2>
         </div>
-        <p className="max-w-sm text-[13px] leading-5 text-muted-foreground">Cost shown is for a typical message, counted in videos. Small models cost a fraction of one.</p>
+        <p className="max-w-sm text-[13px] leading-5 text-muted-foreground">{SHELF.length} GPT models shown. Cost shown is for a typical message, counted in videos. Small models cost a fraction of one.</p>
       </div>
       <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {SHELF.map((id) => {
