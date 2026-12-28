@@ -220,6 +220,7 @@ export function AnalyticsPanel() {
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="Pay per ad" value={`$${e.rewardUsd.toFixed(2)}`} />
+              {e.effortMinPerMessage != null && <Kpi label="Minutes per message" value={`${e.effortMinPerMessage}`} hint={`${e.payRate}% of videos pay`} tone={e.effortMinPerMessage >= 5 ? "bad" : "good"} />}
               <Kpi label="Median call cost" value={`$${e.medianCallUsd.toFixed(2)}`} hint={`≈ ${e.adsPerMedianCall} ads`} tone={e.adsPerMedianCall >= 2 ? "bad" : "good"} />
               <Kpi label="Burned bonus on 1 call" value={`${e.bonusBurners}/${e.firstCallUsers}`} hint={`${e.burnedAndWatched} then watched`} tone={e.firstCallUsers && e.bonusBurners / e.firstCallUsers >= 0.4 ? "bad" : undefined} />
               <Kpi label="Credit outstanding" value={`$${e.liabilityUsd.toFixed(0)}`} hint={`top 5 hold ${e.top5SharePct}%`} />
@@ -291,6 +292,14 @@ export function AnalyticsPanel() {
           <Bars rows={(w["watchStartFails"] as any[]).slice(0, 6).map((r) => ({ label: r.key, value: r.n, note: `${r.users}u` }))} fmt={(n) => String(n)} tone="bg-hot" />
           <p className="eyebrow mb-2 mt-5">Video load errors / skips</p>
           <p className="text-xs text-muted-foreground">{(w["videoErrors"] as any[]).reduce((a, r) => a + r.n, 0)} load errors · {w["skips"]} manual skips</p>
+          <p className="eyebrow mb-2 mt-5">Did the player even load?</p>
+          {w["player"]?.tracked ? (
+            <ul className="space-y-1 text-xs">
+              {(w["player"].rows as any[]).map((r) => (
+                <li key={r.platform} className="flex justify-between gap-3"><span className="capitalize">{r.platform}</span><span className={r.noReadyPct >= 20 ? "text-hot" : "text-muted-foreground"}>{r.noReadyPct}% blank after 10s · {r.medianReadyMs != null ? `${(r.medianReadyMs / 1000).toFixed(1)}s to load` : "n/a"} · n={r.ready + r.noReady}</span></li>
+              ))}
+            </ul>
+          ) : <p className="text-xs text-muted-foreground">Collecting. Starts counting from the next deploy.</p>}
         </Card>
       </div>
 

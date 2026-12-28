@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/api/auth.middleware";
 import { trackServer } from "@/lib/api/track.server";
 import { cfEnv, db } from "@/lib/api/cf.server";
-import { billableTokens, estimateTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
+import { billableTokens, capHiddenPrompt, estimateTokens, MODELS, messagesToPrompt, reserveTokensForModel, resolveModelId, tokenCostForModel, modelUnlockProgress, PREMIUM_UNLOCK_INVITES, PREMIUM_UNLOCK_ADS } from "@/lib/rules";
 
 const Msg = z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1).max(12000) });
 
@@ -78,7 +78,9 @@ export const chatCompletion = createServerFn({ method: "POST" })
       if (!usageId) return;
       try { await db("refund", { usageId, tokensIn: 0, tokensOut: 0, latencyMs: 0 }); } catch { /* best effort */ }
     };
-    const settle = async (usage: Record<string, unknown>): Promise<number> => {
+    let viaOpenCode = model.provider === "opencode";
+    const settle = async (rawUsage: Record<string, unknown>): Promise<number> => {
+      const usage = viaOpenCode ? (capHiddenPrompt(rawUsage as any, data.messages as any) as Record<string, unknown>) : rawUsage;
       const tokensIn = Math.max(0, Number(usage["prompt_tokens"] ?? 0));
       const reasoning = Math.max(0, Number(usage["reasoning_tokens"] ?? 0));
       const tokensOut = Math.max(0, Number(usage["completion_tokens"] ?? 0)) + reasoning;
@@ -152,6 +154,7 @@ export const chatCompletion = createServerFn({ method: "POST" })
         return { ok: true as const, text: answer, model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
       }
 
+      viaOpenCode = true;
       const gateway = model.provider === "opencode" ? model.gateway : ((model as any).fallback || "opencode/big-pickle");
       const r = await opencodeChat(gateway, prompt, { timeoutMs: 120_000, retry: true });
       if (!r.ok) {

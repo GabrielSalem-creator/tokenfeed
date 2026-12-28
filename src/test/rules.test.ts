@@ -120,3 +120,17 @@ describe("raycode models", () => {
     expect(saw).toBe(true);
   });
 });
+
+import { capHiddenPrompt } from "@/lib/rules";
+describe("OpenCode hidden prompt", () => {
+  it("does not bill users for the agent's hidden instructions", () => {
+    const usage = { prompt_tokens: 2677, completion_tokens: 18, reasoning_tokens: 28, cache_read_tokens: 4096 };
+    const capped = capHiddenPrompt(usage, [{ role: "user", content: "hi" }]);
+    expect(billableTokens(capped)).toBeLessThan(250);
+    expect(billableTokens(usage)).toBe(2723);
+  });
+  it("leaves honest small prompts alone", () => {
+    const u = { prompt_tokens: 10, completion_tokens: 5 };
+    expect(billableTokens(capHiddenPrompt(u, [{ role: "user", content: "x".repeat(400) }]))).toBe(15);
+  });
+});

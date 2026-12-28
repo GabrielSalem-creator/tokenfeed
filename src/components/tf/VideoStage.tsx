@@ -27,6 +27,7 @@ export function VideoStage({
   videoUrl,
   onDuration,
   onError,
+  onReady,
 }: {
   platform: string;
   embedId: string;
@@ -34,10 +35,28 @@ export function VideoStage({
   videoUrl?: string | null;
   onDuration?: (seconds: number) => void;
   onError?: (kind: string) => void;
+  /** Called once when the player shows signs of life; ms since it mounted. */
+  onReady?: (ms: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [unmuted, setUnmuted] = useState(false);
+  const mountedAt = useRef(Date.now());
+  const readyRef = useRef(false);
+  const markReady = () => {
+    if (readyRef.current) return;
+    readyRef.current = true;
+    onReady?.(Date.now() - mountedAt.current);
+  };
+  // If nothing signals life within 10s the viewer is most likely staring at a
+  // blank box (blocked embed, ad-blocker, autoplay refused). Record it.
+  useEffect(() => {
+    mountedAt.current = Date.now();
+    readyRef.current = false;
+    if (platform === "twitter") return;
+    const t = setTimeout(() => { if (!readyRef.current) onError?.("no_ready"); }, 10_000);
+    return () => clearTimeout(t);
+  }, [platform, embedId, videoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // First user interaction with the video unmutes it (browsers block
   // autoplay-with-sound until the user gestures).
@@ -81,6 +100,7 @@ export function VideoStage({
           onError={() => onError?.("video_load")}
           onClick={handleVideoClick}
           onTouchStart={handleVideoClick}
+          onPlaying={markReady}
           onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (onDuration && Number.isFinite(d) && d > 0) onDuration(d); }}
         />
         {!unmuted && (
@@ -104,6 +124,7 @@ export function VideoStage({
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
         allowFullScreen
         title={title}
+        onLoad={markReady}
       />
     );
   }
@@ -118,6 +139,7 @@ export function VideoStage({
         referrerPolicy="strict-origin-when-cross-origin"
         allowFullScreen
         title={title}
+        onLoad={markReady}
       />
     );
   }

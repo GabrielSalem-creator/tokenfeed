@@ -235,7 +235,8 @@ function Watch() {
                     embedId={ad.embed_id}
                     videoUrl={ad.video_url}
                     title={ad.description ?? ad.company}
-                    onError={(kind) => track("ad_error", { adId: ad.id, kind })}
+                    onError={(kind) => track("ad_error", { adId: ad.id, kind, platform: ad.platform })}
+                    onReady={(ms) => track("ad_ready", { adId: ad.id, platform: ad.platform, ms })}
                     onDuration={(s) => {
                       if (!Number.isFinite(s) || s <= 0) return;
                       const sec = Math.min(60, Math.max(10, Math.round(s)));

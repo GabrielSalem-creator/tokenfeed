@@ -139,6 +139,19 @@ export type TokenUsage = {
  * Reasoning is generated output, so it counts. Hosted gateways only provide
  * prompt/completion and fall back cleanly to their reported total.
  */
+/**
+ * OpenCode runs an agent with its own hidden instructions and tools, and its
+ * reported prompt_tokens include them (~2.7k tokens for "hi"). Users must pay
+ * for what they sent, not for our scaffolding, so cap the billed input at the
+ * size of the visible messages plus a small allowance.
+ */
+export function capHiddenPrompt(usage: TokenUsage, messages: { role?: unknown; content?: unknown }[]): TokenUsage {
+  const reported = Math.max(0, Number(usage.prompt_tokens ?? 0));
+  if (reported <= 0) return usage;
+  const cap = estimatePromptTokens(messages) + 128;
+  return { ...usage, prompt_tokens: Math.min(reported, cap), cache_read_tokens: 0 };
+}
+
 export function billableTokens(usage: TokenUsage): number {
   const input = Math.max(0, Number(usage.prompt_tokens ?? 0));
   const output = Math.max(0, Number(usage.completion_tokens ?? 0));

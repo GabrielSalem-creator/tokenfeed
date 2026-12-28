@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   MODELS,
   billableTokens,
+  capHiddenPrompt,
   REWARD_TOKENS_PER_AD,
   resolveModelId,
   messagesToPrompt,
@@ -130,8 +131,10 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const after = await db<{ user?: { credits: number } } | null>("me", { userId: k.userId }).catch(() => null);
           return Number(after?.user?.credits ?? Math.max(0, balance - reservedCost));
         };
-        const record = async (usage: UsageLike = {}) => {
+        let viaOpenCode = model.provider === "opencode";
+        const record = async (rawUsage: UsageLike = {}) => {
           if (!usageId) return reservedCost;
+          const usage = viaOpenCode ? (capHiddenPrompt(rawUsage, body.messages as any) as UsageLike) : rawUsage;
           const tokensIn = Math.max(0, Number(usage.prompt_tokens ?? 0));
           const reasoning = Math.max(0, Number(usage.reasoning_tokens ?? 0));
           const tokensOut = Math.max(0, Number(usage.completion_tokens ?? 0)) + reasoning;
@@ -153,6 +156,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const responseMeta = { cost_tokens: reservedCost, cost_usd: usdFromTokens(reservedCost), remaining_tokens: remaining, remaining_usd: usdFromTokens(remaining), multiplier: model.multiplier, provider: model.provider, request_id: requestId || responseId };
 
         const callOpenCode = async (gateway: string) => {
+          viaOpenCode = true;
           const { opencodeChat, opencodeStream } = await import("@/lib/api/opencode.server");
           if (body.stream) {
             let upstream: Response;
