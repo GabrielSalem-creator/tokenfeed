@@ -54,7 +54,7 @@ export function Aperture({ open, onOpen, rewardLabel }: { open: boolean; onOpen:
       p.energy += (targetEnergy - p.energy) * 0.08;
 
       ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = "#121a21";
+      ctx.fillStyle = "#101b15";
       ctx.fillRect(0, 0, w, h);
 
       // Calibration grid
@@ -156,7 +156,7 @@ export function Aperture({ open, onOpen, rewardLabel }: { open: boolean; onOpen:
         <div
           className={`absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity duration-300 ease-out ${open ? "opacity-100" : "opacity-0"}`}
         >
-          <span className="readout text-[clamp(3.75rem,13vw,9.5rem)] font-medium leading-none text-[#eef6ff]">
+          <span className="readout text-[clamp(3.75rem,13vw,9.5rem)] font-medium leading-none text-[#f1ead9]">
             {rewardLabel}
           </span>
           <span className="mt-3 font-mono text-[10px] uppercase tracking-[0.26em] text-signal/80 sm:mt-5 sm:text-[11px]">
@@ -167,15 +167,15 @@ export function Aperture({ open, onOpen, rewardLabel }: { open: boolean; onOpen:
         {/* Calibrated shutter blades */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 left-0 z-20 w-[48%] bg-[#121a21] border-r border-signal/25 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${open ? "-translate-x-full" : "translate-x-0"}`}
+          className={`pointer-events-none absolute inset-y-0 left-0 z-20 w-[48%] bg-[#101b15] border-r border-signal/25 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${open ? "-translate-x-full" : "translate-x-0"}`}
         />
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 right-0 z-20 w-[48%] bg-[#121a21] border-l border-signal/25 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${open ? "translate-x-full" : "translate-x-0"}`}
+          className={`pointer-events-none absolute inset-y-0 right-0 z-20 w-[48%] bg-[#101b15] border-l border-signal/25 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${open ? "translate-x-full" : "translate-x-0"}`}
         />
         {!open && (
           <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-            <span className="border border-signal/35 bg-[#121a21]/80 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.24em] text-signal">
+            <span className="border border-signal/35 bg-[#101b15]/80 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.24em] text-signal">
               Press to open
             </span>
           </div>

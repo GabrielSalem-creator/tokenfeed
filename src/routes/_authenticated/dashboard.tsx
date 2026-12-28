@@ -79,13 +79,13 @@ function Dashboard() {
               <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal/70">Available balance</p>
               <span className="border border-signal/35 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.2em] text-signal">Spendable</span>
             </div>
-            <p className="readout mt-6 text-[clamp(3.5rem,9vw,6rem)] font-medium leading-none text-[#eef6ff]">{formatUsd(tokens)}</p>
+            <p className="readout mt-6 text-[clamp(3.5rem,9vw,6rem)] font-medium leading-none text-[#f1ead9]">{formatUsd(tokens)}</p>
             <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.2em] text-signal/60">Ready to spend</p>
             <div className="mt-9 flex flex-wrap gap-2.5 border-t border-signal/20 pt-6">
-              <Button variant="hero" className="bg-signal text-[#121a21] hover:bg-white" asChild><Link to="/watch">Earn more</Link></Button>
-              <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/chat">Open chat</Link></Button>
-              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/admin">Admin</Link></Button>}
-              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#eef6ff] hover:border-signal hover:bg-signal/10 hover:text-[#eef6ff]" asChild><Link to="/agents">Agents</Link></Button>}
+              <Button variant="hero" className="bg-signal text-[#101b15] hover:bg-white" asChild><Link to="/watch">Earn more</Link></Button>
+              <Button variant="outline" className="border-signal/30 bg-transparent text-[#f1ead9] hover:border-signal hover:bg-signal/10 hover:text-[#f1ead9]" asChild><Link to="/chat">Open chat</Link></Button>
+              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#f1ead9] hover:border-signal hover:bg-signal/10 hover:text-[#f1ead9]" asChild><Link to="/admin">Admin</Link></Button>}
+              {data.isAdmin && <Button variant="outline" className="border-signal/30 bg-transparent text-[#f1ead9] hover:border-signal hover:bg-signal/10 hover:text-[#f1ead9]" asChild><Link to="/agents">Agents</Link></Button>}
             </div>
           </section>
           <section className="bg-card p-6 md:p-8">

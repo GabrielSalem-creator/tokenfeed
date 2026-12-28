@@ -310,7 +310,7 @@ function SurveyPopup({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal">Calibration / 0{step + 1}</p>
-              <p className="mt-1.5 text-[12px] text-[#a9bfd0]">3 taps. Then you watch and earn.</p>
+              <p className="mt-1.5 text-[12px] text-[#9aa595]">3 taps. Then you watch and earn.</p>
             </div>
             <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center border border-signal/25 text-signal transition-colors hover:border-signal active:scale-95">
               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="square" strokeWidth={1.5} d="M6 6l12 12M18 6L6 18" /></svg>

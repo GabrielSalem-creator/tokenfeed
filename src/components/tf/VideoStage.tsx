@@ -83,11 +83,11 @@ export function VideoStage({
 
   if (platform === "video" && videoUrl) {
     return (
-      <div className="relative h-full w-full bg-[#0c1218]">
+      <div className="relative h-full w-full bg-[#0a120e]">
         <video
           ref={videoRef}
           key={videoUrl}
-          className="h-full w-full bg-[#0c1218] object-contain"
+          className="h-full w-full bg-[#0a120e] object-contain"
           src={videoUrl}
           autoPlay
           muted={!unmuted}
@@ -107,7 +107,7 @@ export function VideoStage({
           <button
             type="button"
             onClick={handleVideoClick}
-            className="absolute bottom-4 left-4 z-10 border border-signal/40 bg-[#121a21]/90 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-signal backdrop-blur-sm"
+            className="absolute bottom-4 left-4 z-10 border border-signal/40 bg-[#101b15]/90 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-signal backdrop-blur-sm"
           >
             Tap for sound
           </button>

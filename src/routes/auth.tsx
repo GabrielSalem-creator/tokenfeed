@@ -84,7 +84,7 @@ function AuthPage() {
     <div className="grid min-h-[100dvh] place-items-center bg-hero px-5 py-10">
       <div className="panel w-full max-w-[440px] overflow-hidden">
         <div className="aperture flex items-center justify-between rounded-none border-x-0 border-t-0 px-6 py-5">
-          <div className="[&_a]:text-[#eef6ff] [&_svg]:text-signal"><Logo /></div>
+          <div className="[&_a]:text-[#f1ead9] [&_svg]:text-signal"><Logo /></div>
           {!noBonus && <span className="readout text-sm text-signal">+{formatUsd(SIGNUP_BONUS_TOKENS)}</span>}
         </div>
 

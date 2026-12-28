@@ -246,10 +246,10 @@ function Watch() {
                   />
                   {ad.sponsored && <span className="pointer-events-none absolute left-3 top-3 z-10 bg-primary px-2.5 py-1 font-mono text-[9px] font-medium uppercase tracking-[0.2em] text-primary-foreground">Sponsored</span>}
                   {phase === "answer" && (
-                    <div className="absolute inset-0 flex flex-col justify-end bg-[#121a21] p-5 animate-vt-rise">
+                    <div className="absolute inset-0 flex flex-col justify-end bg-[#101b15] p-5 animate-vt-rise">
                       <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal">Proof / required</p>
-                      <h2 className="mt-2 font-display text-[22px] font-semibold leading-tight text-[#eef6ff]">What did you notice?</h2>
-                      <p className="mt-1 text-[12px] text-[#8ea5b8]">Describe the product in your own words. Typing only.</p>
+                      <h2 className="mt-2 font-display text-[22px] font-semibold leading-tight text-[#f1ead9]">What did you notice?</h2>
+                      <p className="mt-1 text-[12px] text-[#9aa595]">Describe the product in your own words. Typing only.</p>
                       <textarea
                         autoFocus value={text} maxLength={600} rows={4}
                         onChange={(e) => {
@@ -263,12 +263,12 @@ function Watch() {
                         onPaste={(e) => { e.preventDefault(); toast("Type it yourself — pasting is off here"); }}
                         onDrop={(e) => e.preventDefault()}
                         onCopy={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}
-                        className="mt-4 w-full resize-none rounded-[4px] border border-signal/30 bg-[#0c1218] p-3.5 text-[13px] text-[#eef6ff] outline-none placeholder:text-[#6b8396] focus:border-signal"
+                        className="mt-4 w-full resize-none rounded-[4px] border border-signal/30 bg-[#0a120e] p-3.5 text-[13px] text-[#f1ead9] outline-none placeholder:text-[#6b8396] focus:border-signal"
                         placeholder="It showed a tool that..."
                       />
                       <div className="mt-3 flex items-center justify-between gap-3">
-                        <span className={`font-mono text-[11px] tabular ${text.trim().length >= MIN_RESPONSE_CHARS ? "text-signal" : "text-[#8ea5b8]"}`}>{text.trim().length}/{MIN_RESPONSE_CHARS}</span>
-                        <Button variant="hero" className="bg-signal text-[#121a21] hover:bg-white" disabled={submitting || text.trim().length < MIN_RESPONSE_CHARS} onClick={submit}>
+                        <span className={`font-mono text-[11px] tabular ${text.trim().length >= MIN_RESPONSE_CHARS ? "text-signal" : "text-[#9aa595]"}`}>{text.trim().length}/{MIN_RESPONSE_CHARS}</span>
+                        <Button variant="hero" className="bg-signal text-[#101b15] hover:bg-white" disabled={submitting || text.trim().length < MIN_RESPONSE_CHARS} onClick={submit}>
                           {submitting ? "Verifying..." : `Claim +${formatUsd(REWARD_TOKENS_PER_AD)}`}
                         </Button>
                       </div>

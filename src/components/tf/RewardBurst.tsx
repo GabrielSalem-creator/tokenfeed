@@ -22,9 +22,9 @@ export function RewardBurst({ amount, total, onDone }: { amount: number; total: 
     <div className="fixed inset-0 z-50 grid place-items-center bg-background/92 px-5 backdrop-blur-sm">
       <div className="aperture w-full max-w-md p-8 text-center">
         <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-signal">Reward / credited</p>
-        <p className="readout mt-6 text-[clamp(3.5rem,12vw,5rem)] font-medium leading-none text-[#eef6ff]">+{formatUsd(amount)}</p>
+        <p className="readout mt-6 text-[clamp(3.5rem,12vw,5rem)] font-medium leading-none text-[#f1ead9]">+{formatUsd(amount)}</p>
         <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.26em] text-signal/70">Credit added</p>
-        <div className="mt-8 border-t border-signal/20 pt-5 font-mono text-[12px] tabular text-[#8ea5b8]">
+        <div className="mt-8 border-t border-signal/20 pt-5 font-mono text-[12px] tabular text-[#9aa595]">
           Balance <span className="ml-2 text-signal">{formatUsd(shown)}</span>
         </div>
       </div>
