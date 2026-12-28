@@ -73,7 +73,7 @@ function ChatPage() {
           Calls are billed by measured prompt and response size, multiplied by the model rate. Same balance as your API keys.
         </p>
 
-        <div className="panel mt-8 grid gap-px overflow-hidden bg-border md:grid-cols-[1fr_auto]">
+        <div className="panel relative z-20 mt-8 grid gap-px bg-border md:grid-cols-[1fr_auto]">
           <div className="bg-card p-4">
             <label htmlFor="model" className="eyebrow">Model</label>
             <ModelPicker value={model} onChange={setModel} unlocked={gate.unlocked} />
