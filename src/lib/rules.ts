@@ -26,7 +26,7 @@ export function modelUnlockProgress(invitedCount: number, adsWatched: number) {
   };
 }
 
-export type ModelProvider = "lovable" | "opencode" | "alwaysllm";
+export type ModelProvider = "lovable" | "opencode" | "alwaysllm" | "raycode";
 type ModelDef = {
   gateway: string;
   /** Multiplier over measured prompt+completion tokens (1 = 1:1). */
@@ -51,13 +51,29 @@ export const MODELS = {
   "videotron-fast": { gateway: "google/gemini-3-flash-preview", fallback: "opencode/hy4-flash-free", multiplier: 2, label: "Fast", desc: "Quick answers, chat, extraction", provider: "lovable" },
   "videotron-lite": { gateway: "google/gemini-3.1-flash-lite", fallback: "opencode/flint-v1.1-free", multiplier: 1, label: "Lite", desc: "Cheapest, high-volume tasks", provider: "lovable" },
   "videotron-pro": { gateway: "google/gemini-3.1-pro-preview", fallback: "opencode/big-pickle", multiplier: 10, label: "Pro", desc: "Hard reasoning and code", provider: "lovable" },
-  "videotron-gpt": { gateway: "openai/gpt-6.3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6", desc: "OpenAI GPT-6.3 Astra", provider: "lovable" },
+  "videotron-gpt": { gateway: "gpt-6.3-astra", multiplier: 6, label: "GPT-6", desc: "OpenAI GPT-6.3 Astra", provider: "raycode", vision: true },
   "videotron-opus-5.6": { gateway: "claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus 5.6", desc: "Claude Opus via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
   "videotron-claude-opus-5.6": { gateway: "claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Claude Opus 5.6", desc: "Claude Opus via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
-  "videotron-gpt-6.3-astra": { gateway: "gpt-6-3-astra", fallback: "opencode/big-pickle", multiplier: 12, label: "GPT-6.3 Astra", desc: "GPT-6.3 Astra via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
+  "videotron-gpt-6.3-astra": { gateway: "gpt-6.3-astra", multiplier: 6, label: "GPT-6.3 Astra (alias)", desc: "Same model as gpt-6.3-astra", provider: "raycode", vision: true, locked: true },
   "videotron-gemini-4-neon": { gateway: "gemini-4-neon", fallback: "opencode/big-pickle", multiplier: 1, label: "Gemini 4 Neon", desc: "Gemini 4 Neon via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
   "videotron-carbon": { gateway: "gemini-4-carbon", fallback: "opencode/big-pickle", multiplier: 1, label: "Carbon", desc: "Carbon via the alwaysllm keyless mesh", provider: "alwaysllm", locked: true },
   "videotron-opus": { gateway: "anthropic/claude-opus-5-5", fallback: "opencode/big-pickle", multiplier: 12, label: "Opus", desc: "Anthropic Claude Opus 5.5", provider: "lovable" },
+  "gpt-6.3-astra": { gateway: "gpt-6.3-astra", multiplier: 6, label: "GPT-6.3 Astra", desc: "Newest flagship GPT, reads images", provider: "raycode", vision: true, locked: true, context: 400000 },
+  "gpt-6.2-astra": { gateway: "gpt-6.2-astra", multiplier: 6, label: "GPT-6.2 Astra", desc: "Flagship GPT, reads images", provider: "raycode", vision: true, locked: true, context: 400000 },
+  "gpt-6-astra": { gateway: "gpt-6-astra", multiplier: 8, label: "GPT-6 Astra", desc: "Original GPT-6 flagship, reads images", provider: "raycode", vision: true, locked: true, context: 400000 },
+  "gpt-6.2-sol": { gateway: "gpt-6.2-sol", multiplier: 2, label: "GPT-6.2 Sol", desc: "Strong all-rounder, reads images", provider: "raycode", vision: true, context: 400000 },
+  "gpt-6.1-sol": { gateway: "gpt-6.1-sol", multiplier: 2, label: "GPT-6.1 Sol", desc: "Strong all-rounder, reads images", provider: "raycode", vision: true, context: 400000 },
+  "gpt-6-sol": { gateway: "gpt-6-sol", multiplier: 2, label: "GPT-6 Sol", desc: "Strong all-rounder, reads images", provider: "raycode", vision: true, context: 400000 },
+  "gpt-6.1-terra": { gateway: "gpt-6.1-terra", multiplier: 1, label: "GPT-6.1 Terra", desc: "Balanced speed and quality", provider: "raycode", vision: true, context: 400000 },
+  "gpt-6-luna": { gateway: "gpt-6-luna", multiplier: 1, label: "GPT-6 Luna", desc: "Fastest and cheapest GPT-6", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.6-sol": { gateway: "gpt-5.6-sol", multiplier: 5, label: "GPT-5.6 Sol", desc: "High quality reasoning and code", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.6-terra": { gateway: "gpt-5.6-terra", multiplier: 2, label: "GPT-5.6 Terra", desc: "Balanced GPT-5.6", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.6-luna": { gateway: "gpt-5.6-luna", multiplier: 1, label: "GPT-5.6 Luna", desc: "Small, fast GPT-5.6", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.5": { gateway: "gpt-5.5", multiplier: 5, label: "GPT-5.5", desc: "Strong general model", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4": { gateway: "gpt-5.4", multiplier: 2, label: "GPT-5.4", desc: "Reliable general model", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4-mini": { gateway: "gpt-5.4-mini", multiplier: 1, label: "GPT-5.4 Mini", desc: "Cheap and quick", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.4-nano": { gateway: "gpt-5.4-nano", multiplier: 1, label: "GPT-5.4 Nano", desc: "Cheapest GPT, high volume", provider: "raycode", vision: true, context: 400000 },
+  "gpt-5.2": { gateway: "gpt-5.2", multiplier: 2, label: "GPT-5.2", desc: "Dependable general model", provider: "raycode", vision: true, context: 400000 },
   "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
   "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },
   "muse-ember-1.1": { gateway: "opencode/muse-ember-1.1-free", multiplier: 1, label: "Muse Ember 1.1", desc: "Meta Muse Ember, reads images", provider: "opencode", vision: true },
@@ -78,6 +94,11 @@ export const MODEL_ALIASES: Record<string, ModelId> = {
   "tokenfeed-lite": "videotron-lite",
   "tokenfeed-pro": "videotron-pro",
   "tokenfeed-gpt": "videotron-gpt",
+  "gpt-5.5-2026-04-23": "gpt-5.5",
+  "gpt-5.4-2026-03-05": "gpt-5.4",
+  "gpt-5.4-mini-2026-03-17": "gpt-5.4-mini",
+  "gpt-5.4-nano-2026-03-17": "gpt-5.4-nano",
+  "gpt-5.2-2025-12-11": "gpt-5.2",
 };
 
 export function resolveModelId(id: string): ModelId | null {

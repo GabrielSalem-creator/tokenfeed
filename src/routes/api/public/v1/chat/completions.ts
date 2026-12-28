@@ -140,7 +140,8 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           // bill only the prompt-estimate floor so a short reply can't erase a
           // whole balance. When usage is reported, reconcile to exactly what
           // was measured (refunds the unused reservation).
-          const actualCost = measured > 0 ? measured : Math.min(reservedCost, promptEstimate);
+          // The multiplier is part of the price: reserve and settle use the same rate.
+          const actualCost = measured > 0 ? tokenCostForModel(modelId, measured) : Math.min(reservedCost, promptEstimate);
           await db("recordUsage", { usageId, tokensIn, tokensOut, latencyMs: Date.now() - started, cost: actualCost });
           return actualCost;
         };
@@ -201,6 +202,42 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         };
 
         try {
+          if (model.provider === "raycode") {
+            const { raycodeFetch, raycodeConfigured, meterSse } = await import("@/lib/api/raycode.server");
+            if (!raycodeConfigured()) {
+              await refund(); logEvent("provider_error", `raycode not configured for ${modelId}`);
+              return fail(503, "This model is not available right now. Try another model.");
+            }
+            const opts = {
+              stream: !!body.stream,
+              maxTokens: Number(body.max_completion_tokens ?? body.max_tokens ?? 0),
+              ...(typeof body.temperature === "number" ? { temperature: body.temperature } : {}),
+              ...(typeof body.top_p === "number" ? { topP: body.top_p } : {}),
+              ...(body.stop !== undefined ? { stop: body.stop } : {}),
+            };
+            let upstream: Response;
+            try { upstream = await raycodeFetch(model.gateway, body.messages as any, opts); }
+            catch (e) { await refund(); logEvent("provider_error", `raycode ${modelId}: ${String((e as Error)?.message ?? e)}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
+            if (!upstream.ok || !upstream.body && body.stream) {
+              await refund();
+              logEvent("provider_error", `raycode ${upstream.status} for ${modelId}`);
+              return fail(upstream.status === 429 ? 429 : 502, upstream.status === 429 ? "This model is rate limited right now. Retry shortly." : "Model is busy or unavailable, try again shortly");
+            }
+            const baseHeaders = (billed: number, left: number) => ({ "x-request-id": responseMeta.request_id, "x-videotron-cost-tokens": String(billed), "x-videotron-remaining-tokens": String(left), "x-videotron-cost-usd": String(usdFromTokens(billed)), "x-videotron-remaining-usd": String(usdFromTokens(left)) });
+            if (body.stream) {
+              const metered = meterSse(upstream.body!, async (usage, sawContent) => {
+                if (usage || sawContent) await record((usage ?? {}) as UsageLike);
+                else await refund();
+              });
+              return new Response(metered, { headers: { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", ...baseHeaders(reservedCost, remaining) } });
+            }
+            const data = (await upstream.json().catch(() => null)) as any;
+            if (!data?.choices?.length) { await refund(); logEvent("provider_error", `raycode empty reply for ${modelId}`); return fail(502, "Model returned an empty reply, try again"); }
+            const billed = await record(data.usage || {});
+            const remainingAfter = await freshBalance();
+            return json({ ...data, model: modelId, videotron: { ...responseMeta, cost_tokens: billed, cost_usd: usdFromTokens(billed), remaining_tokens: remainingAfter, remaining_usd: usdFromTokens(remainingAfter), upstream_model: model.gateway } }, 200, baseHeaders(billed, remainingAfter));
+          }
+
           if (model.provider === "alwaysllm") {
             const { alwaysllmAsk } = await import("@/lib/api/alwaysllm.server");
             let result: { answer: string; provider: string; proxy: string | null };

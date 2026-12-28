@@ -87,7 +87,7 @@ export const chatCompletion = createServerFn({ method: "POST" })
       // bill only the prompt-estimate floor so a short reply can't erase a
       // whole balance. When the provider reports usage, reconcile to exactly
       // what was measured (refunds the unused reservation).
-      const billed = measured > 0 ? measured : Math.min(reserved, promptEstimate);
+      const billed = measured > 0 ? tokenCostForModel(modelId, measured) : Math.min(reserved, promptEstimate);
       if (usageId) {
         // Never swallow reconciliation: if it fails the whole call is rolled
         // back so tokens can't silently disappear.
@@ -114,6 +114,26 @@ export const chatCompletion = createServerFn({ method: "POST" })
           return { ok: true as const, text: String(j?.choices?.[0]?.message?.content ?? ""), model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
         }
         // fall through to the OpenCode fallback
+      }
+
+      if (model.provider === "raycode") {
+        const { raycodeFetch, raycodeConfigured } = await import("./raycode.server");
+        if (!raycodeConfigured()) {
+          await refund();
+          return { ok: false as const, error: "This model is not available right now. Try another one.", remainingTokens: await freshCredits() };
+        }
+        let j: any = null;
+        try {
+          const upstream = await raycodeFetch(model.gateway, data.messages as any, { maxTokens: 2048 });
+          if (upstream.ok) j = await upstream.json().catch(() => null);
+        } catch { /* handled below */ }
+        const text = String(j?.choices?.[0]?.message?.content ?? "");
+        if (!text) {
+          await refund();
+          return { ok: false as const, error: "Model is busy or unavailable. Try again.", remainingTokens: await freshCredits() };
+        }
+        const billed = await settle((j?.usage ?? {}) as Record<string, unknown>);
+        return { ok: true as const, text, model: modelId, costTokens: billed, remainingTokens: await freshCredits() };
       }
 
       if (model.provider === "alwaysllm") {

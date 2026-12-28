@@ -214,8 +214,9 @@ function Dashboard() {
               {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
               {hasDiscord && !p.joined_guild && (
                 <p className="mt-2 text-sm text-hot">
-                  We couldn't add you to the Discord server automatically.
-                  {BRAND.discordInviteUrl ? <>{" "}<a className="underline" href={BRAND.discordInviteUrl} target="_blank" rel="noreferrer">Join manually</a></> : " Message us and we'll add you."}
+                  You're not in our Discord server yet.{" "}
+                  <a className="underline" href={discordSignInUrl("/dashboard")}>Join with one click</a>
+                  {BRAND.discordInviteUrl ? <>{" "}<a className="underline" href={BRAND.discordInviteUrl} target="_blank" rel="noreferrer">Join manually</a></> : null}
                   {data.isAdmin && <>{" "}<span className="text-muted-foreground">(Admin: run “Check Discord bot” in Admin → Settings.)</span></>}
                 </p>
               )}

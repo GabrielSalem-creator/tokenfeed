@@ -76,10 +76,14 @@ function ChatPage() {
           <div className="bg-card p-4">
             <label htmlFor="model" className="eyebrow">Model</label>
             <select id="model" className="mt-2 h-10 w-full rounded-[4px] border border-input bg-background px-3 font-mono text-xs outline-none focus:border-primary" value={model} onChange={(e) => setModel(e.target.value)}>
-              {Object.entries(MODELS).map(([id, m]) => {
-                const isLocked = ("locked" in m && !!m.locked) && !gate.unlocked;
-                return <option key={id} value={id} disabled={isLocked}>{m.label} · {id} · ~{adsPerMessage(id as keyof typeof MODELS)} ad/msg{isLocked ? " [locked]" : ""}</option>;
-              })}
+              {([["raycode", "GPT models"], ["lovable", "Videotron hosted"], ["alwaysllm", "Community mesh"], ["opencode", "Free open models"]] as const).map(([prov, title]) => (
+                <optgroup key={prov} label={title}>
+                  {Object.entries(MODELS).filter(([, m]) => m.provider === prov).map(([id, m]) => {
+                    const isLocked = ("locked" in m && !!m.locked) && !gate.unlocked;
+                    return <option key={id} value={id} disabled={isLocked}>{m.label} · ~{adsPerMessage(id as keyof typeof MODELS)} ad/msg{isLocked ? " [locked]" : ""}</option>;
+                  })}
+                </optgroup>
+              ))}
             </select>
             <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               {gate.unlocked

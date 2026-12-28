@@ -22,6 +22,8 @@ export type CfEnv = {
   DISCORD_BOT_TOKEN?: string;
   LOVABLE_API_KEY?: string;
   OPENCODE_VPS_KEY?: string;
+  RAYCODE_API_KEY?: string;
+  RAYCODE_BASE_URL?: string;
   ALWAYSLLM_URL?: string;
   TWITTER_BEARER_TOKEN?: string;
   ADMIN_EMAILS?: string;

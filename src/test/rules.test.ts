@@ -80,3 +80,44 @@ describe("token metering", () => {
     expect(reserve).toBeGreaterThanOrEqual(3000);
   });
 });
+
+import { resolveModelId } from "@/lib/rules";
+import { raycodeBody, meterSse } from "@/lib/api/raycode.server";
+describe("raycode models", () => {
+  const ids = ["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-sol","gpt-6.1-terra","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna","gpt-5.6-sol","gpt-5.6-terra","gpt-5.5","gpt-5.4","gpt-5.4-mini","gpt-5.4-nano","gpt-5.2"];
+  it("registers every requested model on the raycode provider", () => {
+    for (const id of ids) {
+      const m = (MODELS as any)[id];
+      expect(m, id).toBeTruthy();
+      expect(m.provider).toBe("raycode");
+      expect(m.gateway).toBe(id);
+      expect(m.multiplier).toBeGreaterThanOrEqual(1);
+    }
+  });
+  it("accepts dated snapshot ids", () => {
+    expect(resolveModelId("gpt-5.5-2026-04-23")).toBe("gpt-5.5");
+    expect(resolveModelId("gpt-5.4-nano-2026-03-17")).toBe("gpt-5.4-nano");
+    expect(resolveModelId("gpt-5.2-2025-12-11")).toBe("gpt-5.2");
+  });
+  it("sends max_completion_tokens, never max_tokens", () => {
+    const b = raycodeBody("gpt-5.4", [{ role: "user", content: "hi" }], { maxTokens: 100, stream: true });
+    expect(b["max_completion_tokens"]).toBe(100);
+    expect("max_tokens" in b).toBe(false);
+    expect(b["stream_options"]).toEqual({ include_usage: true });
+  });
+  it("meters a stream: forwards bytes and reports usage", async () => {
+    const enc = new TextEncoder();
+    const chunks = [
+      'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n',
+      "data: [DONE]\n\n",
+    ];
+    const src = new ReadableStream<Uint8Array>({ start(c) { chunks.forEach((x) => c.enqueue(enc.encode(x))); c.close(); } });
+    let got: any = "unset"; let saw = false;
+    const out = meterSse(src, (u, s) => { got = u; saw = s; });
+    const text = await new Response(out).text();
+    expect(text).toBe(chunks.join(""));
+    expect(got).toEqual({ prompt_tokens: 5, completion_tokens: 2 });
+    expect(saw).toBe(true);
+  });
+});

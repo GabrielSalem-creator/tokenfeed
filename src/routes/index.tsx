@@ -2,10 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
-import { Aperture } from "@/components/tf/Aperture";
 import { Button } from "@/components/ui/button";
 import { fetchMe } from "@/lib/auth-client";
-import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, MODELS, tokenCostForModel } from "@/lib/rules";
 import { updateProfile } from "@/lib/api/platform.functions";
 import { formatUsd } from "@/lib/money";
 import { HowItWorks, PlainTruth, LiveProof, Maker, Faq } from "@/components/tf/TrustSections";
@@ -58,7 +57,6 @@ function Index() {
   const nav = useNavigate();
   const [signedIn, setSignedIn] = useState(false);
   const [tokens, setTokens] = useState<number | null>(null);
-  const [apertureOpen, setApertureOpen] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [survey, setSurvey] = useState<Survey>({});
@@ -155,7 +153,6 @@ function Index() {
     }
   };
 
-  const openAperture = useCallback(() => setApertureOpen(true), []);
   const current = QUESTIONS[step]!;
 
   return (
@@ -166,8 +163,8 @@ function Index() {
         <div className="grid items-center gap-8 md:grid-cols-[1.1fr_1fr] md:gap-12">
           <div>
             <p className="eyebrow text-primary">Watch tech videos / earn AI credit</p>
-            <h1 className="mt-4 font-display text-[clamp(2.2rem,6vw,3.9rem)] font-semibold leading-[1.02] tracking-[-0.02em]">
-              Watch a short tech video.<br />Get AI credit for it.
+            <h1 className="mt-4 font-display text-[clamp(2.2rem,5vw,3.5rem)] text-balance font-semibold leading-[1.04] tracking-[-0.02em]">
+              Watch a short tech video. Get AI credit for it.
             </h1>
             <p className="mt-5 max-w-lg text-[16px] leading-7 text-foreground/80">
               Every verified video adds {rewardLabel} to your balance. Spend it on AI models in chat or through an OpenAI-compatible API. It's credit for AI usage, not withdrawable cash, and we say so up front.
@@ -182,11 +179,11 @@ function Index() {
               <span>No card</span><span>Discord or Google</span><span>One account per person</span>
             </div>
           </div>
-          <div className="mx-auto w-full max-w-md md:max-w-none">
-            <Aperture open={apertureOpen} onOpen={openAperture} rewardLabel={rewardLabel} />
-          </div>
+          <HeroVisual rewardLabel={rewardLabel} bonusLabel={formatUsd(SIGNUP_BONUS_TOKENS)} />
         </div>
       </main>
+
+      <ModelShelf />
 
       <div id="how" className="mx-auto w-full max-w-5xl px-5">
         <HowItWorks />
@@ -226,6 +223,82 @@ function Index() {
         />
       )}
     </div>
+  );
+}
+
+function HeroVisual({ rewardLabel, bonusLabel }: { rewardLabel: string; bonusLabel: string }) {
+  return (
+    <div className="relative mx-auto w-full max-w-md md:max-w-none">
+      <div className="panel overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <span className="eyebrow">Your balance</span>
+          <span className="flex items-center gap-1.5 eyebrow text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary" /> Verified</span>
+        </div>
+        <div className="px-4 pb-4 pt-5">
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="font-display text-[44px] font-semibold leading-none tracking-[-0.02em]">{bonusLabel}</p>
+              <p className="mt-2 text-[12px] text-muted-foreground">free on sign-up, no card</p>
+            </div>
+            <div className="text-right">
+              <p className="font-display text-[22px] font-semibold text-primary">+{rewardLabel}</p>
+              <p className="mt-1 text-[12px] text-muted-foreground">per verified video</p>
+            </div>
+          </div>
+          <ol className="mt-5 grid grid-cols-3 gap-2 text-[12px]">
+            {[["1", "Watch", "a short tech video"], ["2", "Answer", "one quick question"], ["3", "Spend", "in chat or API"]].map(([n, t, d]) => (
+              <li key={n} className="rounded-[4px] border border-border bg-background/60 p-3">
+                <span className="font-mono text-[10px] text-primary">0{n}</span>
+                <p className="mt-1 font-display text-[14px] font-semibold">{t}</p>
+                <p className="mt-0.5 leading-4 text-muted-foreground">{d}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      <div className="panel mt-3 overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+          <span className="eyebrow">OpenAI-compatible API</span>
+          <span className="eyebrow">drop-in</span>
+        </div>
+        <pre className="overflow-x-auto px-4 py-3 font-mono text-[11.5px] leading-6 text-foreground/85"><code>{`curl https://videotron.dev/api/public/v1/chat/completions \\
+  -H "Authorization: Bearer vt_live_..." \\
+  -d '{"model":"gpt-5.4-mini",
+       "messages":[{"role":"user","content":"hi"}]}'`}</code></pre>
+      </div>
+    </div>
+  );
+}
+
+const SHELF = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-6-luna", "videotron-opus", "deepseek-v4.1-flash", "big-pickle", "muse-ember-1.1"] as const;
+function ModelShelf() {
+  const total = Object.keys(MODELS).length;
+  return (
+    <section className="mx-auto w-full max-w-5xl px-5 py-10 sm:py-14">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow text-primary">Models</p>
+          <h2 className="mt-2 font-display text-[clamp(1.6rem,3.4vw,2.3rem)] font-semibold leading-tight tracking-[-0.01em]">{total} models. One balance.</h2>
+        </div>
+        <p className="max-w-sm text-[13px] leading-5 text-muted-foreground">Cost shown is for a typical message, counted in videos. Small models cost a fraction of one.</p>
+      </div>
+      <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        {SHELF.map((id) => {
+          const m = MODELS[id];
+          const ads = Math.max(0.1, Math.round((tokenCostForModel(id, 1200) / REWARD_TOKENS_PER_AD) * 10) / 10);
+          return (
+            <div key={id} className="panel group p-3.5 transition-colors hover:border-primary">
+              <p className="truncate font-display text-[15px] font-semibold">{m.label}</p>
+              <p className="mt-1 line-clamp-1 text-[11.5px] text-muted-foreground">{m.desc}</p>
+              <p className="mt-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em]">
+                <span className="text-primary">~{ads} video{ads === 1 ? "" : "s"}/msg</span>
+                {"vision" in m && m.vision ? <span className="text-muted-foreground">Vision</span> : null}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
