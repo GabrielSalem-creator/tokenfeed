@@ -8,6 +8,27 @@ const bit = (v) => (v ? 1 : 0);
 const today = () => new Date().toISOString().slice(0, 10);
 
 /**
+ * Automatic wallet grants (growth experiments). Rules come from the abuse research:
+ * every grant has a unique key (no double pay), a global daily budget and a kill switch
+ * (app_settings grants_enabled / grants_daily_cap), a lifetime cap per user, and is
+ * refused for blocked, test or duplicate-device accounts. Only this code credits grants.
+ */
+export const GRANT_OFFERS = {
+  comeback: { amount: 2_500, minAgeDays: 7, minWatches: 3, awayDays: 2, cooldownDays: 7 },
+  milestone3: { amount: 2_500 },
+};
+const GRANT_DAILY_CAP = 80_000; // tokens/day across everyone (= $8 face value, about $0.20 real upstream cost per 100 users)
+const GRANT_LIFETIME_CAP = 50_000; // tokens per user ($5)
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+/** 50/50 stable split. Same hash as src/lib/experiments.ts so popups and server agree. */
+export const grantVariant = (userId, exp) => (fnv1a(`${exp}:${userId}`) % 2 === 0 ? "control" : "bonus");
+const isoWeek = () => `${new Date().getUTCFullYear()}-w${Math.floor(Date.now() / (7 * 86400000))}`;
+
+/**
  * One SQLite-backed Durable Object holds the whole TokenFeed database.
  * All writes are serialized and multi-statement mutations run inside a
  * synchronous transaction, so credits can never be double-spent.
@@ -133,6 +154,12 @@ export class Ledger extends DurableObject {
       `CREATE INDEX IF NOT EXISTS ev_user ON events(user_id, created_at)`,
       `CREATE INDEX IF NOT EXISTS ev_kind ON events(kind, created_at)`,
       `CREATE INDEX IF NOT EXISTS ev_anon ON events(anon_id)`,
+      `CREATE TABLE IF NOT EXISTS grants (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, offer TEXT NOT NULL, variant TEXT NOT NULL,
+        amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE,
+        reason TEXT, created_at TEXT, paid_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS gr_user ON grants(user_id, offer)`,
       `CREATE TABLE IF NOT EXISTS activity_days (
         user_id TEXT NOT NULL, day TEXT NOT NULL, first_at TEXT, last_at TEXT, hits INTEGER NOT NULL DEFAULT 1,
         PRIMARY KEY (user_id, day)
@@ -1002,6 +1029,110 @@ export class Ledger extends DurableObject {
     });
   }
 
+  // ---------- automatic grants ----------
+  grantsOn() { return this.setting("grants_enabled", "1") !== "0"; }
+
+  /** Why this user may not receive automatic credit, or null if they may. */
+  grantBlocker(u) {
+    if (!u) return "no_user";
+    if (u.blocked) return "blocked";
+    if (u.test_account || u.excluded_from_stats) return "test_account";
+    const dup = this.one(
+      `SELECT 1 AS ok FROM fingerprints a JOIN fingerprints b ON b.user_id != a.user_id
+       WHERE a.user_id = ? AND ((a.device_hash IS NOT NULL AND a.device_hash = b.device_hash)
+         OR (a.ip_hash IS NOT NULL AND a.ip_hash = b.ip_hash)) LIMIT 1`, u.id);
+    if (dup) return "shared_device";
+    return null;
+  }
+
+  grantSpentToday() {
+    return Number(this.one(`SELECT COALESCE(SUM(amount),0) AS n FROM grants WHERE status = 'paid' AND paid_at >= ?`, today())?.n ?? 0);
+  }
+
+  /** Credit one grant row if every guardrail passes. Returns tokens paid (0 when refused). */
+  payGrant(g) {
+    const u = this.userById(g.user_id);
+    if (!this.grantsOn()) return 0;
+    const why = this.grantBlocker(u);
+    if (why) { this.run(`UPDATE grants SET status = 'refused', reason = ? WHERE id = ?`, why, g.id); return 0; }
+    const cap = Number(this.setting("grants_daily_cap", String(GRANT_DAILY_CAP))) || GRANT_DAILY_CAP;
+    if (this.grantSpentToday() + g.amount > cap) return 0; // stays pending; tries again on a later day
+    const life = Number(this.one(`SELECT COALESCE(SUM(amount),0) AS n FROM grants WHERE user_id = ? AND status = 'paid'`, g.user_id)?.n ?? 0);
+    if (life + g.amount > GRANT_LIFETIME_CAP) { this.run(`UPDATE grants SET status = 'refused', reason = 'lifetime_cap' WHERE id = ?`, g.id); return 0; }
+    const now = nowIso();
+    this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, g.amount, g.user_id);
+    this.run(`UPDATE grants SET status = 'paid', paid_at = ? WHERE id = ?`, now, g.id);
+    this.run(
+      `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,?,'GRANT',NULL,0,?)`,
+      rid("cl"), g.user_id, g.offer, g.amount, g.reason ?? g.offer, now,
+    );
+    return g.amount;
+  }
+
+  /** Inserts a grant row once per idempotency key. Returns the row, or null if it already existed. */
+  newGrant(userId, offer, variant, amount, status, idem, reason) {
+    if (this.one(`SELECT 1 AS x FROM grants WHERE idem_key = ?`, idem)) return null;
+    const id = rid("gr");
+    this.run(`INSERT INTO grants (id, user_id, offer, variant, amount, status, idem_key, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?)`, id, userId, offer, variant, amount, status, idem, reason, nowIso());
+    return { id, user_id: userId, offer, variant, amount, reason };
+  }
+
+  /** Called inside claim(): 3rd verified video milestone, and release of any armed comeback bonus. */
+  grantsAfterWatch(u) {
+    let paid = 0; const notes = [];
+    if (u.ads_watched === 3) {
+      const o = GRANT_OFFERS.milestone3;
+      const variant = grantVariant(u.id, "milestone3");
+      const g = this.newGrant(u.id, "milestone3", variant, variant === "control" ? 0 : o.amount, variant === "control" ? "control" : "pending", `milestone3:${u.id}`, "Bonus for your 3rd verified video");
+      if (g && variant !== "control") { const n = this.payGrant(g); if (n) { paid += n; notes.push(g.reason); } }
+    }
+    for (const g of this.q(`SELECT * FROM grants WHERE user_id = ? AND offer = 'comeback' AND status = 'pending'`, u.id)) {
+      const n = this.payGrant(g); if (n) { paid += n; notes.push("Welcome-back bonus"); }
+    }
+    return { paid, notes };
+  }
+
+  /** Is a welcome-back offer available right now? Also logs holdout users once so lift can be measured. */
+  comebackOffer(p) {
+    const u = this.userById(p.userId);
+    const o = GRANT_OFFERS.comeback;
+    if (!u || !this.grantsOn() || this.grantBlocker(u)) return { eligible: false };
+    const ageDays = (Date.now() - Date.parse(u.created_at ?? nowIso())) / 86400000;
+    if (ageDays < o.minAgeDays || Number(u.ads_watched ?? 0) < o.minWatches) return { eligible: false };
+    const prior = this.one(`SELECT MAX(day) AS d FROM activity_days WHERE user_id = ? AND day < ?`, u.id, today());
+    if (!prior?.d) return { eligible: false };
+    const away = (Date.parse(today()) - Date.parse(prior.d)) / 86400000;
+    if (away < o.awayDays) return { eligible: false };
+    const recent = this.one(`SELECT 1 AS x FROM grants WHERE user_id = ? AND offer = 'comeback' AND created_at >= ?`, u.id, new Date(Date.now() - o.cooldownDays * 86400000).toISOString());
+    if (recent) {
+      const pending = this.one(`SELECT 1 AS x FROM grants WHERE user_id = ? AND offer = 'comeback' AND status = 'pending'`, u.id);
+      return pending ? { eligible: true, armed: true, amount: o.amount, awayDays: Math.round(away) } : { eligible: false };
+    }
+    const variant = grantVariant(u.id, "comeback");
+    if (variant === "control") { this.newGrant(u.id, "comeback", "control", 0, "control", `comeback:${u.id}:${isoWeek()}`, "holdout"); return { eligible: false }; }
+    return { eligible: true, armed: false, amount: o.amount, awayDays: Math.round(away) };
+  }
+
+  /** User accepts the welcome-back offer. It pays after their next verified video, not before. */
+  comebackClaim(p) {
+    const o = this.comebackOffer(p);
+    if (!o.eligible) return { ok: false };
+    if (o.armed) return { ok: true, amount: o.amount };
+    const g = this.newGrant(p.userId, "comeback", "bonus", o.amount, "pending", `comeback:${p.userId}:${isoWeek()}`, "Welcome-back bonus");
+    return { ok: !!g, amount: o.amount };
+  }
+
+  grantsReport() {
+    const rows = this.q(`SELECT offer, variant, status, COUNT(*) AS n, COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END),0) AS tokens FROM grants GROUP BY offer, variant, status`);
+    const out = {};
+    for (const r of rows) { const o = (out[r.offer] ??= {}); const v = (o[r.variant] ??= { variant: r.variant, n: 0, paid: 0, tokens: 0, returned: 0 }); v.n += r.n; if (r.status === "paid") v.paid += r.n; v.tokens += r.tokens; }
+    for (const g of this.q(`SELECT user_id, offer, variant, created_at FROM grants`)) {
+      const back = this.one(`SELECT 1 AS x FROM activity_days WHERE user_id = ? AND day > ? AND day <= ?`, g.user_id, g.created_at.slice(0, 10), new Date(Date.parse(g.created_at) + 7 * 86400000).toISOString().slice(0, 10));
+      if (back) out[g.offer][g.variant].returned++;
+    }
+    return { enabled: this.grantsOn(), spentToday: this.grantSpentToday(), dailyCap: Number(this.setting("grants_daily_cap", String(GRANT_DAILY_CAP))) || GRANT_DAILY_CAP, offers: Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Object.values(v)])) };
+  }
+
   claim(p) {
     return this.tx(() => {
       const u = this.userById(p.userId);
@@ -1044,8 +1175,10 @@ export class Ledger extends DurableObject {
         rid("cl"), p.userId, s.ad_id, reward, p.text ?? null, s.id, Math.floor(watched), nowIso(),
       );
       const referralPaid = this.qualifyReferral({ userId: p.userId, reward: p.referralReward ?? 25_000 });
+      let bonus = { paid: 0, notes: [] };
+      try { bonus = this.grantsAfterWatch(this.userById(p.userId)); } catch (e) { console.error("grants failed", e); }
       const fresh = this.userById(p.userId);
-      return { ok: true, total: Number(fresh.credits), reward, adsWatched: Number(fresh.ads_watched), referralPaid };
+      return { ok: true, total: Number(fresh.credits), reward, adsWatched: Number(fresh.ads_watched), referralPaid, bonus: bonus.paid, bonusNote: bonus.notes[0] ?? null };
     });
   }
 
@@ -1954,6 +2087,9 @@ export class Ledger extends DurableObject {
       case "adminSaveSettings": return this.adminSaveSettings(p);
       case "syncAds": return this.syncAds(p);
       case "inviteBoost": return this.inviteBoost(p);
+      case "comebackOffer": return this.comebackOffer(p);
+      case "comebackClaim": return this.comebackClaim(p);
+      case "grantsReport": return this.grantsReport();
       case "agentConfig": return this.agentConfig();
       case "agentSetConfig": return this.agentSetConfig(p);
       case "agentSnapshot": return this.agentSnapshot();

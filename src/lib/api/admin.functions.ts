@@ -236,7 +236,7 @@ export const adjustTokens = adjustCredits;
 export type AdminAnalytics = {
   windowDays: number;
   generatedAt: string;
-  overview: any; series: any; funnels: any; cohorts: any; avgRet: any; segments: any; watch: any; api: any; audience: any; traffic: any; economics: any; experiments: any;
+  overview: any; series: any; funnels: any; cohorts: any; avgRet: any; segments: any; watch: any; api: any; audience: any; traffic: any; economics: any; experiments: any; grants?: any;
   insights: { severity: "high" | "medium" | "info"; area: string; title: string; evidence: string; fix: string }[];
   users: { id: string; segment: string; inactiveDays: number; starts: number; completes: number; claims: number; apiCalls: number; daysActive: number; device: string; source: string }[];
 };
@@ -246,7 +246,9 @@ export const getAnalytics = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ days: z.number().int().min(7).max(90).default(30) }).parse(d ?? {}))
   .handler(async ({ data, context }): Promise<AdminAnalytics> => {
     assertAdmin(context.isAdmin);
-    return await db<AdminAnalytics>("adminAnalytics", { days: data.days });
+    const a = await db<AdminAnalytics>("adminAnalytics", { days: data.days });
+    a.grants = await db("grantsReport").catch(() => null);
+    return a;
   });
 
 export const exportData = createServerFn({ method: "POST" })

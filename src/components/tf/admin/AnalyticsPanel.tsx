@@ -333,6 +333,25 @@ export function AnalyticsPanel() {
         )}
       </Card>
 
+      {d.grants && (
+        <Card title="Automatic credit grants" sub={`Real credit added to wallets by experiments. Budget today: ${(d.grants.spentToday / 10000).toFixed(2)} of $${(d.grants.dailyCap / 10000).toFixed(2)} (face value). ${d.grants.enabled ? "Switch is ON." : "Switch is OFF, nothing is paid."} Control = holdout, gets nothing.`}>
+          {!Object.keys(d.grants.offers ?? {}).length ? <p className="text-xs text-muted-foreground">No grants logged yet. Offers appear once eligible users (7+ days old, 3+ videos, away 2+ days; or reaching their 3rd video) show up.</p> : (
+            <div className="space-y-5">
+              {Object.entries(d.grants.offers as Record<string, any[]>).map(([offer, rows]) => (
+                <div key={offer}>
+                  <p className="eyebrow mb-2">{offer === "comeback" ? "Welcome back bonus (pays after next verified video)" : "3rd video milestone bonus"}</p>
+                  <table className="w-full min-w-[420px] text-xs">
+                    <thead><tr className="text-left text-muted-foreground"><th className="py-1 pr-3">Arm</th><th className="pr-3">Users</th><th className="pr-3">Paid</th><th className="pr-3">Credit given</th><th>Came back within 7d</th></tr></thead>
+                    <tbody>{rows.map((r) => <tr key={r.variant} className="border-t border-border"><td className="py-1.5 pr-3 font-mono">{r.variant}</td><td className="pr-3">{r.n}</td><td className="pr-3">{r.paid}</td><td className="pr-3">${(r.tokens / 10000).toFixed(2)}</td><td>{r.returned} <span className="text-muted-foreground">({r.n ? Math.round((r.returned / r.n) * 100) : 0}%)</span></td></tr>)}</tbody>
+                  </table>
+                </div>
+              ))}
+              <p className="text-[11px] text-muted-foreground">Kill switch: set app setting grants_enabled to 0. Daily budget: grants_daily_cap (tokens). Lifetime cap is $5 per user.</p>
+            </div>
+          )}
+        </Card>
+      )}
+
       <Card title="Videos to fix or drop" sub="Lowest finish rate first (3+ starts). Replace these in the Videos tab.">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-xs">

@@ -172,6 +172,7 @@ function Watch() {
     const r: any = await claimFn({ data: { sessionId: session.id, nonce: session.nonce, text, typedChars: typed.current } });
     setSubmitting(false);
     if (!r.ok) { const m = r.error ?? "Error"; toast.error(m); if (m.includes("paste") || m.includes("hand")) { setText(""); typed.current = 0; } return; }
+    if (r.bonus > 0) toast.success(`${r.bonusNote ?? "Bonus"}: +${formatUsd(Number(r.bonus))} added to your balance`);
     setTokens(Number(r.total)); setPhase("reward"); setReward({ amount: Number(r.reward), total: Number(r.total) });
   }
 

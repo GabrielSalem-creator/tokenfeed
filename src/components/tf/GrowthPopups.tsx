@@ -6,7 +6,7 @@ import { expVariant, BOOST_HOURS } from "@/lib/experiments";
 import { INVITER_BONUS_TOKENS } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 import { track } from "@/lib/track";
-import { inviteBoost } from "@/lib/api/platform.functions";
+import { inviteBoost, comebackOffer, comebackClaim } from "@/lib/api/platform.functions";
 
 const hoursAgo = (key: string) => { try { return (Date.now() - Number(localStorage.getItem(key) ?? 0)) / 3.6e6; } catch { return 999; } };
 const stamp = (key: string) => { try { localStorage.setItem(key, String(Date.now())); } catch { /* ignore */ } };
@@ -17,13 +17,16 @@ function fmtLeft(ms: number) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
 }
 
-type Kind = { exp: "invite_pop" | "low_balance"; variant: string };
+type Kind = { exp: "invite_pop" | "low_balance" | "comeback"; variant: string };
 
 /** One popup at most per page load. Shows the right strategy for the user's variant and logs exposure either way. */
 export function GrowthPopups() {
   const nav = useNavigate();
   const loc = useLocation();
   const boost = useServerFn(inviteBoost);
+  const offerFn = useServerFn(comebackOffer);
+  const claimOfferFn = useServerFn(comebackClaim);
+  const [offerAmt, setOfferAmt] = useState(0);
   const [me, setMe] = useState<MeUser | null>(null);
   const [open, setOpen] = useState<Kind | null>(null);
   const [until, setUntil] = useState<number | null>(null);
@@ -39,22 +42,38 @@ export function GrowthPopups() {
     if (loc.pathname.startsWith("/watch")) return;
     decided.current = true;
 
-    const lowBalance = me.credits < 3000;
+    // Welcome back: a real credit bonus that pays after the user's next verified video. Holdout users are logged server-side.
+    if (hoursAgo("vt_comeback_at") > 24) {
+      void offerFn().then((o) => {
+        if (!o?.eligible) { maybeOthers(); return; }
+        stamp("vt_comeback_at");
+        setOfferAmt(Number(o.amount ?? 0));
+        track("exp_exposure", { exp: "comeback", variant: "bonus" });
+        setOpen({ exp: "comeback", variant: "bonus" });
+      }).catch(() => maybeOthers());
+      return;
+    }
+    maybeOthers();
+
+    const user = me;
+    function maybeOthers() {
+    const lowBalance = user.credits < 3000;
     if (lowBalance && hoursAgo("vt_lowbal_at") > 12) {
-      const variant = expVariant(me.id, "low_balance");
+      const variant = expVariant(user.id, "low_balance");
       stamp("vt_lowbal_at");
-      track("exp_exposure", { exp: "low_balance", variant, balance: me.credits });
+      track("exp_exposure", { exp: "low_balance", variant, balance: user.credits });
       if (variant !== "control") setOpen({ exp: "low_balance", variant });
       return;
     }
-    if (me.ads_watched >= 1 && hoursAgo("vt_invpop_at") > 24) {
-      const variant = expVariant(me.id, "invite_pop");
+    if (user.ads_watched >= 1 && hoursAgo("vt_invpop_at") > 24) {
+      const variant = expVariant(user.id, "invite_pop");
       stamp("vt_invpop_at");
-      track("exp_exposure", { exp: "invite_pop", variant, ads: me.ads_watched });
+      track("exp_exposure", { exp: "invite_pop", variant, ads: user.ads_watched });
       if (variant === "control") return;
       if (variant === "timed") {
         void boost({ data: { start: true } }).then((r) => { if (r.until) { setUntil(Date.parse(r.until)); setOpen({ exp: "invite_pop", variant }); } }).catch(() => undefined);
       } else setOpen({ exp: "invite_pop", variant });
+    }
     }
   }, [me, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -62,13 +81,22 @@ export function GrowthPopups() {
 
   if (!open || !me) return null;
   const close = () => { track("exp_dismiss", { exp: open.exp, variant: open.variant }); setOpen(null); };
-  const go = (to: "/dashboard" | "/watch" | "/chat") => { track("exp_click", { exp: open.exp, variant: open.variant }); setOpen(null); nav({ to }); };
+  const go = (to: "/dashboard" | "/watch" | "/chat") => {
+    track("exp_click", { exp: open.exp, variant: open.variant });
+    if (open.exp === "comeback") void claimOfferFn().catch(() => undefined);
+    setOpen(null); nav({ to });
+  };
   const left = until ? until - now : 0;
   const expired = open.variant === "timed" && until != null && left <= 0;
   const bonus = formatUsd(INVITER_BONUS_TOKENS);
 
   let title = "", body = "", cta = "", dest: "/dashboard" | "/watch" | "/chat" = "/dashboard";
-  if (open.exp === "invite_pop") {
+  if (open.exp === "comeback") {
+    dest = "/watch";
+    title = `Welcome back: +${formatUsd(offerAmt)} extra`;
+    body = `Watch and verify one video and we add ${formatUsd(offerAmt)} on top of the normal reward. Once per week, no strings beyond the verified video.`;
+    cta = "Watch a video";
+  } else if (open.exp === "invite_pop") {
     dest = "/dashboard";
     if (open.variant === "timed" && !expired) {
       title = `Double invite bonus: ${formatUsd(INVITER_BONUS_TOKENS * 2)} each`;

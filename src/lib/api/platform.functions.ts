@@ -132,13 +132,13 @@ export const claimReward = createServerFn({ method: "POST" })
     if (why) { void trackServer(context.userId, "claim_fail", { reason: why.slice(0, 80), stage: "grader" }, "/watch"); return { ok: false as const, error: why }; }
     const settings = await db<{ adRewardTokens?: number }>("settings").catch(() => null);
     const reward = settings && Number(settings.adRewardTokens) > 0 ? Math.floor(Number(settings.adRewardTokens)) : REWARD_TOKENS_PER_AD;
-    const r = await db<{ ok: boolean; total?: number; reward?: number; referralPaid?: number; error?: string }>("claim", {
+    const r = await db<{ ok: boolean; total?: number; reward?: number; referralPaid?: number; bonus?: number; bonusNote?: string | null; error?: string }>("claim", {
       userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, text: data.text.trim(),
       reward, referralReward: INVITED_BONUS_TOKENS, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
     });
     if (!r.ok) { void trackServer(context.userId, "claim_fail", { reason: String(r.error ?? "unknown").toLowerCase(), stage: "ledger" }, "/watch"); return { ok: false as const, error: ERR[r.error ?? ""] ?? "Could not award tokens." }; }
     void trackServer(context.userId, "claim_ok", { reward }, "/watch");
-    return { ok: true as const, total: Number(r.total), reward: Number(r.reward ?? reward) };
+    return { ok: true as const, total: Number(r.total), reward: Number(r.reward ?? reward), bonus: Number(r.bonus ?? 0), bonusNote: r.bonusNote ?? null };
   });
 
 export const getDashboard = createServerFn({ method: "GET" })
@@ -193,3 +193,13 @@ export const inviteBoost = createServerFn({ method: "POST" })
     const r = await db<{ until: string | null }>("inviteBoost", { userId: context.userId, hours: BOOST_HOURS, start: !!data.start && allowed });
     return { until: r?.until ?? null };
   });
+
+
+/** Welcome-back offer for returning users. Holdout users get nothing but are logged so lift can be measured. */
+export const comebackOffer = createServerFn({ method: "GET" })
+  .middleware([requireAuth])
+  .handler(async ({ context }) => db<{ eligible: boolean; armed?: boolean; amount?: number; awayDays?: number }>("comebackOffer", { userId: context.userId }));
+
+export const comebackClaim = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .handler(async ({ context }) => db<{ ok: boolean; amount?: number }>("comebackClaim", { userId: context.userId }));

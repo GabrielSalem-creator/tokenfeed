@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 // @ts-expect-error plain JS worker
-import { Ledger } from "../../db-worker/src/index.js";
+import { Ledger, grantVariant } from "../../db-worker/src/index.js";
 
 function makeLedger() {
   const db = new DatabaseSync(":memory:");
@@ -146,5 +146,62 @@ describe("timed invite boost (real payout)", () => {
     const first = L.inviteBoost({ userId: inviter, hours: 24, start: true }).until;
     vi.advanceTimersByTime(48 * 3600_000);
     expect(L.inviteBoost({ userId: inviter, hours: 24, start: true }).until).toBe(first);
+  });
+});
+
+describe("automatic credit grants", () => {
+  function setup() {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-29T12:00:00Z"));
+    const L = makeLedger();
+    // find one id per arm so both branches are exercised deterministically
+    const mk = (email: string) => { const a = L.auth({ email, sub: "g-" + email, provider: "google", signupBonusTokens: 10_000 }); return (a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, email).id) as string; };
+    let bonus = "", control = "";
+    for (let i = 0; !(bonus && control); i++) { const id = mk(`u${i}@x.com`); const v = grantVariant(id, "milestone3"); if (v === "bonus" && !bonus) bonus = id; if (v === "control" && !control) control = id; }
+    return { L, bonus, control };
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it("pays the 3rd-video milestone once, never to the holdout, and logs the holdout", () => {
+    const { L, bonus, control } = setup();
+    L.run(`UPDATE users SET ads_watched = 3 WHERE id IN (?, ?)`, bonus, control);
+    const b0 = L.userById(bonus).credits; const c0 = L.userById(control).credits;
+    expect(L.grantsAfterWatch(L.userById(bonus)).paid).toBe(2_500);
+    expect(L.grantsAfterWatch(L.userById(bonus)).paid).toBe(0); // idempotent
+    expect(L.grantsAfterWatch(L.userById(control)).paid).toBe(0);
+    expect(L.userById(bonus).credits - b0).toBe(2_500);
+    expect(L.userById(control).credits).toBe(c0);
+    expect(L.one(`SELECT status FROM grants WHERE user_id = ?`, control).status).toBe("control");
+  });
+  it("respects the daily budget and the kill switch", () => {
+    const { L, bonus } = setup();
+    L.run(`UPDATE users SET ads_watched = 3 WHERE id = ?`, bonus);
+    L.setSetting("grants_daily_cap", "1000");
+    expect(L.grantsAfterWatch(L.userById(bonus)).paid).toBe(0);
+    expect(L.one(`SELECT status FROM grants WHERE user_id = ?`, bonus).status).toBe("pending");
+    L.setSetting("grants_daily_cap", "80000"); L.setSetting("grants_enabled", "0");
+    L.run(`UPDATE grants SET status = 'pending'`);
+    expect(L.payGrant(L.one(`SELECT * FROM grants WHERE user_id = ?`, bonus))).toBe(0);
+  });
+  it("refuses blocked users and accounts sharing a device with another account", () => {
+    const { L, bonus, control } = setup();
+    L.run(`UPDATE users SET ads_watched = 3 WHERE id = ?`, bonus);
+    L.run(`INSERT INTO fingerprints (user_id, device_hash, ip_hash) VALUES (?, 'dev', 'ip1'), (?, 'dev', 'ip2')`, bonus, control);
+    expect(L.grantsAfterWatch(L.userById(bonus)).paid).toBe(0);
+    expect(L.one(`SELECT status, reason FROM grants WHERE user_id = ?`, bonus)).toMatchObject({ status: "refused", reason: "shared_device" });
+  });
+  it("welcome-back only for users 7+ days old with 3+ videos who were away 2+ days, and pays after the next verified video", () => {
+    const { L } = setup();
+    let bonus = "";
+    for (let i = 100; !bonus; i++) { const a = L.auth({ email: `c${i}@x.com`, sub: `g-c${i}`, provider: "google", signupBonusTokens: 10_000 }); const id = a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, `c${i}@x.com`).id; if (grantVariant(id, "comeback") === "bonus") bonus = id; }
+    expect(L.comebackOffer({ userId: bonus }).eligible).toBe(false); // new account
+    L.run(`UPDATE users SET created_at = ?, ads_watched = 4 WHERE id = ?`, "2026-12-01T00:00:00Z", bonus);
+    L.run(`INSERT INTO activity_days (user_id, day, hits) VALUES (?, '2026-12-20', 1)`, bonus);
+    const o = L.comebackOffer({ userId: bonus });
+    expect(o.eligible).toBe(true);
+    expect(L.comebackClaim({ userId: bonus }).ok).toBe(true);
+    const before = L.userById(bonus).credits;
+    expect(L.grantsAfterWatch(L.userById(bonus)).paid).toBe(2_500);
+    expect(L.userById(bonus).credits - before).toBe(2_500);
+    expect(L.comebackOffer({ userId: bonus }).eligible).toBe(false); // once per week
   });
 });
