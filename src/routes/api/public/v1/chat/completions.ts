@@ -74,8 +74,6 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const keyHash = await sha256(key);
         const k = await db<{ id: string; userId: string; revoked: boolean; discordId?: string | null } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
-        if (!k.discordId) { void trackServer(k.userId, "discord_required", { via: "api" }); }
-        if (!k.discordId) return fail(403, "Connect Discord to use the API", "discord_required");
         if ("locked" in model && model.locked) {
           const progress = await db<{ invitedCount: number; adsWatched: number }>("modelUnlock", { userId: k.userId });
           const gate = modelUnlockProgress(progress?.invitedCount, progress?.adsWatched);

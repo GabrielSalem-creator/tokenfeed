@@ -86,7 +86,6 @@ export const Route = createFileRoute("/api/public/v1/alwaysllm")({
         const keyHash = await sha256(key);
         const k = await db<{ id: string; userId: string; revoked: boolean; discordId?: string | null } | null>("findKey", { keyHash });
         if (!k || k.revoked) return fail(401, "Invalid or revoked API key");
-        if (!k.discordId) return fail(403, "Connect Discord to use the API", "discord_required");
 
         const ip = request.headers.get("cf-connecting-ip") ?? "";
         for (const lim of [

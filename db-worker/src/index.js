@@ -1126,7 +1126,6 @@ export class Ledger extends DurableObject {
   createKey(p) {
     const u = this.one(`SELECT discord_id FROM users WHERE id = ?`, p.userId);
     if (!u) return { ok: false, error: "Account not found." };
-    if (!u.discord_id) return { ok: false, error: "Connect Discord to create API keys." };
     const active = this.one(`SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked = 0`, p.userId);
     if (Number(active?.n ?? 0) >= 25) return { ok: false, error: "Max 25 active keys." };
     const id = rid("key");

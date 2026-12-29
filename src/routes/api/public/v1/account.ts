@@ -30,9 +30,6 @@ export const Route = createFileRoute("/api/public/v1/account")({
         if (!found || found.revoked) {
           return Response.json({ error: { message: "Invalid or revoked API key", type: "videotron_error" } }, { status: 401, headers: CORS });
         }
-        if (!found.discordId) {
-          return Response.json({ error: { message: "Connect Discord to use the API", type: "videotron_error" } }, { status: 403, headers: CORS });
-        }
         const d = await db<Dashboard | null>("dashboard", { userId: found.userId });
         if (!d) {
           return Response.json({ error: { message: "Account not found", type: "videotron_error" } }, { status: 404, headers: CORS });

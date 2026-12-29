@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { QuickStart } from "@/components/tf/QuickStart";
 import { Copy } from "lucide-react";
 import { ChatPopup } from "@/components/tf/ChatPopup";
 
@@ -212,7 +213,7 @@ function Dashboard() {
               <p className="eyebrow">Credentials</p>
               <h2 className="mt-2 font-display text-[26px] font-semibold">API keys</h2>
               <p className="mt-2 text-sm text-muted-foreground">Keys spend from the shared balance above.</p>
-              {!hasDiscord && <p className="mt-2 text-sm text-hot">Connect Discord to unlock API keys.</p>}
+              {!hasDiscord && <p className="mt-2 text-sm text-muted-foreground">Optional: <a className="underline" href={discordSignInUrl("/dashboard", inviteCode ?? undefined)}>connect Discord</a> to join our community server.</p>}
               {hasDiscord && !p.joined_guild && (
                 <p className="mt-2 text-sm text-hot">
                   You're not in our Discord server yet.{" "}
@@ -222,14 +223,10 @@ function Dashboard() {
                 </p>
               )}
             </div>
-            {hasDiscord ? (
-              <div className="flex gap-2">
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-44" />
-                <Button onClick={create}>Create key</Button>
-              </div>
-            ) : (
-              <Button asChild><a href={discordSignInUrl("/dashboard", inviteCode ?? undefined)}>Connect Discord</a></Button>
-            )}
+            <div className="flex gap-2">
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" maxLength={60} className="w-44" />
+              <Button onClick={create}>Create key</Button>
+            </div>
           </div>
 
           {newKey && (
@@ -241,6 +238,8 @@ function Dashboard() {
               </div>
             </div>
           )}
+
+          <QuickStart origin={origin} apiKey={newKey} />
 
           <div className="mt-6 divide-y border-y border-border">
             {data.keys.length === 0 && <p className="py-5 text-sm text-muted-foreground">No keys yet.</p>}

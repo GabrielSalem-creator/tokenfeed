@@ -29,7 +29,7 @@ function Docs() {
       <main className="mx-auto max-w-4xl px-5 py-14">
         <p className="eyebrow text-primary">/docs</p>
         <h1 className="mt-3 font-display text-[36px] font-semibold md:text-[48px]">API reference</h1>
-        <p className="mt-4 max-w-2xl text-[14px] leading-7 text-muted-foreground">OpenAI-compatible chat endpoint. Every call spends your balance. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad, with no daily limit. API keys require Discord sign-in.</p>
+        <p className="mt-4 max-w-2xl text-[14px] leading-7 text-muted-foreground">OpenAI-compatible chat endpoint. Every call spends your balance. Earn {formatUsd(REWARD_TOKENS_PER_AD)} per ad, with no daily limit. API keys are free to create from your dashboard.</p>
 
         <h2 className="mt-14 font-display text-[22px] font-semibold">Models</h2>
         <p className="mt-2 text-[13px] text-muted-foreground">Prices are per 1M tokens, input and output billed the same, taken from your credit balance ($1 = 10,000 credit tokens). Premium models unlock after {PREMIUM_UNLOCK_INVITES} invites and {PREMIUM_UNLOCK_ADS} watched ads.</p>

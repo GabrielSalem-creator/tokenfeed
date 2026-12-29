@@ -116,7 +116,7 @@ function AuthPage() {
 
           <dl className="mt-8 divide-y border-y border-border font-mono text-[10px] uppercase tracking-[0.12em]">
             <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">Login</dt><dd>Discord first. Google works too.</dd></div>
-            <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">API</dt><dd>Connect Discord to unlock keys.</dd></div>
+            <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">API</dt><dd>Create a key right after signing in.</dd></div>
             <div className="flex gap-4 py-3"><dt className="w-16 shrink-0 text-muted-foreground">Data</dt><dd>Name, email, avatar. Never post for you.</dd></div>
           </dl>
         </div>
