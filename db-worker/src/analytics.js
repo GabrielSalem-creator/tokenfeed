@@ -159,7 +159,7 @@ export function buildAnalytics(L, opts = {}) {
   const spend = [];
   const addSpend = (label, f, hint) => { const n = win.filter(f).length; spend.push(step(label, n, spend.length ? spend[spend.length - 1].n : null, hint)); };
   addSpend("Signed up", () => true);
-  addSpend("Connected Discord", (u) => u.discord, "Required for any API key use");
+  addSpend("Connected Discord", (u) => u.discord, "Optional now: only for joining the community server");
   addSpend("Created an API key", (u) => u.keys > 0);
   addSpend("Made an API call", (u) => u.apiCalls > 0);
   addSpend("Made 10+ API calls", (u) => u.apiCalls >= 10);
@@ -430,7 +430,6 @@ export function buildAnalytics(L, opts = {}) {
   if (fastBucket && shortBucket && fastBucket.starts >= 5 && shortBucket.starts >= 5 && shortBucket.completionRate - fastBucket.completionRate >= 15) add("medium", "watch", "Long videos lose people", `${shortBucket.key} videos finish ${shortBucket.completionRate}% of the time vs ${fastBucket.completionRate}% for 60s.`, "Serve shorter videos first or reduce the minimum watch time for the first few ads.");
   const loserAds = watch.worstAds.filter((a) => a.starts >= 5 && a.completionRate < 30);
   if (loserAds.length) add("medium", "watch", `${loserAds.length} videos almost never finish`, loserAds.slice(0, 3).map((a) => `${a.company} (${a.platform}) ${a.completionRate}% of ${a.starts}`).join("; "), "Replace or disable them in Admin → Videos. They waste a viewer's first impression.");
-  if (api.noDiscordWithBalance >= 2) add("high", "api", `${api.noDiscordWithBalance} users hold balance but can't use the API (Discord not connected)`, `The API refuses any key until Discord is linked. ${api.discordRequired.n ? `${api.discordRequired.n} calls were refused for this reason.` : ""}`, "Let Google users call the API with no Discord, or put 'Connect Discord' in the dashboard top row.");
   if (api.keyNoCall >= 2) add("medium", "api", `${api.keyNoCall} users made a key and never called the API`, "They got through setup and stopped — usually no working code snippet or an unclear base URL.", "Show a copy-paste curl with their real key on the dashboard right after key creation.");
   if (overview.idleUsers >= 2) add("high", "retention", `$${(overview.idleMoney / 10000).toFixed(2)} sits unspent in ${overview.idleUsers} idle accounts`, "They earned a balance and left it. Money they can't or won't spend is not pulling them back.", "Win-back email/Discord DM: 'You have $X ready — here's a model you can use now'. Add the models people ask for.");
   const lk = lockedAttempts.reduce((a, r) => a + r.n, 0);

@@ -854,7 +854,28 @@ export class Ledger extends DurableObject {
     });
   }
 
+  /**
+   * Retire organic videos that demonstrably never work: 5+ starts, none finished, and people leave within seconds.
+   * Sponsored slots are never touched. Throttled to once per 30 minutes; reversible from Admin -> Videos.
+   */
+  retireDeadAds() {
+    const last = Number(this.setting("last_retire_at", "0")) || 0;
+    if (Date.now() - last < 30 * 60_000) return 0;
+    this.setSetting("last_retire_at", Date.now());
+    const dead = this.q(
+      `SELECT a.id, a.company, COUNT(s.id) AS starts, COALESCE(AVG(s.watched_ms),0) AS avg_ms, COALESCE(SUM(s.completed),0) AS done
+       FROM ads a JOIN watch_sessions s ON s.ad_id = a.id
+       WHERE a.active = 1 AND a.sponsored = 0
+       GROUP BY a.id HAVING starts >= 5 AND done = 0 AND avg_ms < 12000`);
+    for (const d of dead) {
+      this.run(`UPDATE ads SET active = 0 WHERE id = ?`, d.id);
+      this.logEvent({ kind: "ad_auto_retired", detail: `${d.company} starts=${d.starts} avg_watched_ms=${Math.round(d.avg_ms)}` });
+    }
+    return dead.length;
+  }
+
   feed(p) {
+    try { this.retireDeadAds(); } catch (e) { console.error("retire failed", e); }
     const userId = p.userId;
     const u = this.userById(userId);
     if (!u) return { ads: [], organicCount: 0, twitterOnly: false };
@@ -1191,7 +1212,10 @@ export class Ledger extends DurableObject {
       p.userId,
     );
     if (!s) return null;
+    const usr = this.userById(p.userId);
+    const everPaid = this.one(`SELECT 1 AS x FROM credit_log WHERE user_id = ? AND (kind = 'WATCH' OR (kind = '' AND session_id IS NOT NULL)) LIMIT 1`, p.userId);
     return {
+      firstVideo: !!usr && Number(usr.ads_watched ?? 0) === 0 && !everPaid,
       adId: s.ad_id,
       company: s.company,
       description: s.description,

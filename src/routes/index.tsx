@@ -172,7 +172,7 @@ function Index() {
               <button type="button" className="brass-pill" onClick={goWatch}>
                 {signedIn ? "Keep watching" : `Start with ${formatUsd(SIGNUP_BONUS_TOKENS)} free`}
               </button>
-              <Link to="/about" className="eyebrow hover:text-foreground">How it works →</Link>
+              <Link to="/about" className="eyebrow hover:text-foreground">Our vision →</Link>
             </div>
           </div>
           <HeroVisual rewardLabel={rewardLabel} bonusLabel={formatUsd(SIGNUP_BONUS_TOKENS)} />

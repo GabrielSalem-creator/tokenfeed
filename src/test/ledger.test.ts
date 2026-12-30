@@ -205,3 +205,29 @@ describe("automatic credit grants", () => {
     expect(L.comebackOffer({ userId: bonus }).eligible).toBe(false); // once per week
   });
 });
+
+describe("data-driven decisions", () => {
+  afterEach(() => vi.useRealTimers());
+  it("flags a user's first video so it can pay without the typed proof, and only the first", () => {
+    const L = makeLedger();
+    const a = L.auth({ email: "f@x.com", sub: "g-f", provider: "google", signupBonusTokens: 10_000 });
+    const uid = (a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, "f@x.com").id) as string;
+    const [adId] = L.q(`SELECT id FROM ads WHERE active = 1 LIMIT 1`).map((r: any) => r.id);
+    L.run(`INSERT INTO watch_sessions (id, user_id, ad_id, nonce, started_at, claimed) VALUES ('s1', ?, ?, 'n', ?, 0)`, uid, adId, new Date().toISOString());
+    expect(L.sessionInfo({ userId: uid, sessionId: "s1" }).firstVideo).toBe(true);
+    L.run(`UPDATE users SET ads_watched = 1 WHERE id = ?`, uid);
+    expect(L.sessionInfo({ userId: uid, sessionId: "s1" }).firstVideo).toBe(false);
+  });
+  it("retires organic videos nobody can finish, never sponsored ones, and only once per 30 minutes", () => {
+    const L = makeLedger();
+    const a = L.auth({ email: "r@x.com", sub: "g-r", provider: "google", signupBonusTokens: 10_000 });
+    const uid = (a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, "r@x.com").id) as string;
+    const [dead, spons] = L.q(`SELECT id FROM ads WHERE active = 1 LIMIT 2`).map((r: any) => r.id);
+    L.run(`UPDATE ads SET sponsored = 0 WHERE id = ?`, dead); L.run(`UPDATE ads SET sponsored = 1 WHERE id = ?`, spons);
+    for (const ad of [dead, spons]) for (let i = 0; i < 5; i++) L.run(`INSERT INTO watch_sessions (id, user_id, ad_id, nonce, started_at, claimed, completed, watched_ms) VALUES (?, ?, ?, 'n', ?, 0, 0, 3000)`, `w${ad}${i}`, uid, ad, new Date().toISOString());
+    expect(L.retireDeadAds()).toBe(1);
+    expect(L.one(`SELECT active FROM ads WHERE id = ?`, dead).active).toBe(0);
+    expect(L.one(`SELECT active FROM ads WHERE id = ?`, spons).active).toBe(1);
+    expect(L.retireDeadAds()).toBe(0); // throttled
+  });
+});

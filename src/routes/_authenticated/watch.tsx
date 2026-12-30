@@ -11,6 +11,7 @@ import { getDeviceId, browserSignals } from "@/lib/device";
 import { MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, REWARD_TOKENS_PER_AD } from "@/lib/rules";
 import { Lock, ChevronDown, ShieldAlert, Volume2 } from "lucide-react";
 import { formatUsd } from "@/lib/money";
+import { fetchMe } from "@/lib/auth-client";
 import { track, flush } from "@/lib/track";
 
 export const Route = createFileRoute("/_authenticated/watch")({
@@ -48,6 +49,8 @@ function Watch() {
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [reward, setReward] = useState<{ amount: number; total: number } | null>(null);
+  const [firstFree, setFirstFree] = useState(false);
+  useEffect(() => { void fetchMe().then((r) => setFirstFree(!!r.user && Number(r.user.ads_watched) === 0)); }, []);
   const typed = useRef(0); const device = useRef("");
 
   useEffect(() => {
@@ -173,6 +176,7 @@ function Watch() {
     setSubmitting(false);
     if (!r.ok) { const m = r.error ?? "Error"; toast.error(m); if (m.includes("paste") || m.includes("hand")) { setText(""); typed.current = 0; } return; }
     if (r.bonus > 0) toast.success(`${r.bonusNote ?? "Bonus"}: +${formatUsd(Number(r.bonus))} added to your balance`);
+    setFirstFree(false);
     setTokens(Number(r.total)); setPhase("reward"); setReward({ amount: Number(r.reward), total: Number(r.total) });
   }
 
@@ -248,9 +252,9 @@ function Watch() {
                   {ad.sponsored && <span className="pointer-events-none absolute left-3 top-3 z-10 bg-primary px-2.5 py-1 font-mono text-[9px] font-medium uppercase tracking-[0.2em] text-primary-foreground">Sponsored</span>}
                   {phase === "answer" && (
                     <div className="absolute inset-0 flex flex-col justify-end bg-[#101b15] p-5 animate-vt-rise">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal">Proof / required</p>
-                      <h2 className="mt-2 font-display text-[22px] font-semibold leading-tight text-[#f1ead9]">What did you notice?</h2>
-                      <p className="mt-1 text-[12px] text-[#9aa595]">Describe the product in your own words. Typing only.</p>
+                      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-signal">{firstFree ? "First video is on us" : "Proof / required"}</p>
+                      <h2 className="mt-2 font-display text-[22px] font-semibold leading-tight text-[#f1ead9]">{firstFree ? "You watched it. Claim your credit." : "What did you notice?"}</h2>
+                      <p className="mt-1 text-[12px] text-[#9aa595]">{firstFree ? "No typing needed for your first video. From the next one we ask for a short answer so we know it was really watched." : "Describe the product in your own words. Typing only."}</p>
                       <textarea
                         autoFocus value={text} maxLength={600} rows={4}
                         onChange={(e) => {
@@ -269,7 +273,7 @@ function Watch() {
                       />
                       <div className="mt-3 flex items-center justify-between gap-3">
                         <span className={`font-mono text-[11px] tabular ${text.trim().length >= MIN_RESPONSE_CHARS ? "text-signal" : "text-[#9aa595]"}`}>{text.trim().length}/{MIN_RESPONSE_CHARS}</span>
-                        <Button variant="hero" className="bg-signal text-[#101b15] hover:bg-white" disabled={submitting || text.trim().length < MIN_RESPONSE_CHARS} onClick={submit}>
+                        <Button variant="hero" className="bg-signal text-[#101b15] hover:bg-white" disabled={submitting || (!firstFree && text.trim().length < MIN_RESPONSE_CHARS)} onClick={submit}>
                           {submitting ? "Verifying..." : `Claim +${formatUsd(REWARD_TOKENS_PER_AD)}`}
                         </Button>
                       </div>
