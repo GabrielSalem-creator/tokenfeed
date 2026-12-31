@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { fetchMe } from "@/lib/auth-client";
-import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, MODELS } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, SIGNUP_BONUS_TOKENS, INVITER_BONUS_TOKENS, MODELS } from "@/lib/rules";
 import { updateProfile } from "@/lib/api/platform.functions";
 import { formatUsd } from "@/lib/money";
 
@@ -182,8 +182,8 @@ function Index() {
           {[
             [formatUsd(SIGNUP_BONUS_TOKENS), "free on sign-up"],
             [rewardLabel, "per video"],
-            [String(Object.values(MODELS).filter((m) => m.provider === "raycode").length), "GPT models"],
-            ["∞", "videos a day"],
+            [formatUsd(INVITER_BONUS_TOKENS), "per friend you invite"],
+            [String(Object.keys(MODELS).length), "models"],
           ].map(([n, l]) => (
             <div key={l} className="plaque">
               <p className="serif text-[40px] font-medium leading-none">{n}</p>

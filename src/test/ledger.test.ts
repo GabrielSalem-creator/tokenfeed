@@ -247,3 +247,12 @@ describe("data-driven decisions", () => {
     expect(L.retireDeadAds()).toBe(0); // throttled
   });
 });
+
+
+describe("ad reward setting", () => {
+  it("is $1 on a fresh ledger and raises an old $0.25 setting once", () => {
+    const L = makeLedger();
+    expect(L.setting("ad_reward_tokens", "0")).toBe("10000");
+    expect(L.one(`SELECT value FROM app_settings WHERE key = 'reward_v2_done'`)?.value).toBe("1");
+  });
+});

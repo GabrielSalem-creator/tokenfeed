@@ -288,9 +288,7 @@
 }
 .brass-pill:hover { transform: translateY(-1px); box-shadow: 0 14px 34px -10px rgba(214,179,110,0.7); }
 .plaque {
-  position: relative; border-radius: 6px; padding: 1.1rem 1.15rem 1.2rem;
-  background: linear-gradient(135deg, #e7cd90 0%, #c9a257 50%, #9a7634 100%); color: #1a1405;
-  box-shadow: 0 18px 40px -22px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.35);
+  border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--card);
+  padding: 1.1rem 1.15rem 1.2rem; color: var(--foreground);
 }
-.plaque::before, .plaque::after { content: ""; position: absolute; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: rgba(26,20,5,0.35); }
-.plaque::before { left: 8px; } .plaque::after { right: 8px; }
+.plaque .serif { color: var(--primary); }
