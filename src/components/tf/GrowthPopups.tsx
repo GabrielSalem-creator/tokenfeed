@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchMe, type MeUser } from "@/lib/auth-client";
 import { expVariant, BOOST_HOURS } from "@/lib/experiments";
-import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { INVITER_BONUS_TOKENS, INVITED_BONUS_TOKENS, REFERRAL_MIN_VIDEOS } from "@/lib/rules";
 import { formatUsd } from "@/lib/money";
 import { track } from "@/lib/track";
 import { inviteBoost, comebackOffer, comebackClaim } from "@/lib/api/platform.functions";
@@ -17,7 +17,7 @@ function fmtLeft(ms: number) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
 }
 
-type Kind = { exp: "invite_pop" | "low_balance" | "comeback"; variant: string };
+type Kind = { exp: "invite_pop" | "low_balance" | "comeback" | "exit_invite"; variant: string };
 
 /** One popup at most per page load. Shows the right strategy for the user's variant and logs exposure either way. */
 export function GrowthPopups() {
@@ -65,7 +65,7 @@ export function GrowthPopups() {
       if (variant !== "control") setOpen({ exp: "low_balance", variant });
       return;
     }
-    if (user.ads_watched >= 1 && hoursAgo("vt_invpop_at") > 24) {
+    if (user.ads_watched >= 1 && hoursAgo("vt_invpop_at") > 4) {
       const variant = expVariant(user.id, "invite_pop");
       stamp("vt_invpop_at");
       track("exp_exposure", { exp: "invite_pop", variant, ads: user.ads_watched });
@@ -76,6 +76,27 @@ export function GrowthPopups() {
     }
     }
   }, [me, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Exit intent: the pointer leaves through the top of the window (desktop) or the tab is hidden and comes back (mobile).
+  // Shown at most once per 8 hours and never during a video.
+  useEffect(() => {
+    if (!me || me.blocked || loc.pathname.startsWith("/admin") || loc.pathname.startsWith("/watch")) return;
+    const fire = () => {
+      if (open || hoursAgo("vt_exit_at") < 8) return;
+      stamp("vt_exit_at");
+      track("exp_exposure", { exp: "exit_invite", variant: "five", ads: me.ads_watched });
+      setOpen({ exp: "exit_invite", variant: "five" });
+    };
+    const onLeave = (e: MouseEvent) => { if (e.clientY <= 0) fire(); };
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 5000) { hiddenAt = 0; setTimeout(fire, 800); }
+    };
+    document.addEventListener("mouseleave", onLeave);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { document.removeEventListener("mouseleave", onLeave); document.removeEventListener("visibilitychange", onVis); };
+  }, [me, loc.pathname, open]);
 
   useEffect(() => { if (!until) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [until]);
 
@@ -91,7 +112,11 @@ export function GrowthPopups() {
   const bonus = formatUsd(INVITER_BONUS_TOKENS);
 
   let title = "", body = "", cta = "", dest: "/dashboard" | "/watch" | "/chat" = "/dashboard";
-  if (open.exp === "comeback") {
+  if (open.exp === "exit_invite") {
+    title = `Leaving? Invite a friend, get ${bonus}`;
+    body = `Every friend who joins and verifies ${REFERRAL_MIN_VIDEOS} videos adds ${bonus} to your balance, and they get ${formatUsd(INVITED_BONUS_TOKENS)}. Ten friends is ${formatUsd(INVITER_BONUS_TOKENS * 10)} of AI credit. Your link takes ten seconds to share.`;
+    cta = "Get my invite link";
+  } else if (open.exp === "comeback") {
     dest = "/watch";
     title = `Welcome back: +${formatUsd(offerAmt)} extra`;
     body = `Watch and verify one video and we add ${formatUsd(offerAmt)} on top of the normal reward. Once per week, no strings beyond the verified video.`;
@@ -100,11 +125,11 @@ export function GrowthPopups() {
     dest = "/dashboard";
     if (open.variant === "timed" && !expired) {
       title = `Double invite bonus: ${formatUsd(INVITER_BONUS_TOKENS * 2)} each`;
-      body = `For the next ${BOOST_HOURS} hours you get ${formatUsd(INVITER_BONUS_TOKENS * 2)} (not ${bonus}) for every friend who joins and verifies their first video in that time. They still get ${bonus}.`;
+      body = `For the next ${BOOST_HOURS} hours you get ${formatUsd(INVITER_BONUS_TOKENS * 2)} (not ${bonus}) for every friend who joins and verifies ${REFERRAL_MIN_VIDEOS} videos. They still get ${formatUsd(INVITED_BONUS_TOKENS)}.`;
       cta = "Get my invite link";
     } else {
-      title = `Invite a friend, you both get ${bonus}`;
-      body = `When they join, link Discord and verify their first video, you each get ${bonus} of credit.`;
+      title = `Every friend you invite is ${bonus}`;
+      body = `When a friend joins from your link and verifies ${REFERRAL_MIN_VIDEOS} videos, you get ${bonus} of AI credit and they get ${formatUsd(INVITED_BONUS_TOKENS)}. No Discord needed.`;
       cta = "Get my invite link";
     }
   } else if (open.variant === "watch_cta") {

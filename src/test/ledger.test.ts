@@ -115,9 +115,9 @@ describe("timed invite boost (real payout)", () => {
   function setup() {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-29T12:00:00Z"));
     const L = makeLedger();
-    const mk = (email: string) => { const a = L.auth({ email, sub: "g-" + email, provider: "google", signupBonusTokens: 10_000 }); const id = a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, email).id; L.run(`UPDATE users SET discord_id = ? WHERE id = ?`, "d-" + id, id); return id as string; };
+    const mk = (email: string) => { const a = L.auth({ email, sub: "g-" + email, provider: "google", signupBonusTokens: 10_000 }); const id = a.user?.id ?? L.one(`SELECT id FROM users WHERE email = ?`, email).id; return id as string; };
     const inviter = mk("inv@example.com"); const friend = mk("fr@example.com");
-    L.run(`UPDATE users SET invited_by = ? WHERE id = ?`, inviter, friend);
+    L.run(`UPDATE users SET invited_by = ?, ads_watched = 2 WHERE id = ?`, inviter, friend);
     L.run(`INSERT INTO referrals (id, inviter_id, invited_id, reward_tokens, owner_link, created_at) VALUES ('r1', ?, ?, 25000, 0, ?)`, inviter, friend, new Date().toISOString());
     return { L, inviter, friend };
   }
@@ -128,8 +128,8 @@ describe("timed invite boost (real payout)", () => {
     const b = L.inviteBoost({ userId: inviter, hours: 24, start: true });
     expect(Date.parse(b.until)).toBeGreaterThan(Date.now());
     const before = L.userById(inviter).credits;
-    expect(L.qualifyReferral({ userId: friend, reward: 25_000 })).toBe(75_000);
-    expect(L.userById(inviter).credits - before).toBe(50_000);
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000 })).toBe(125_000);
+    expect(L.userById(inviter).credits - before).toBe(100_000);
     expect(L.userById(friend).credits).toBe(10_000 + 25_000);
   });
   it("pays the normal amount once the boost has expired", () => {
@@ -137,8 +137,24 @@ describe("timed invite boost (real payout)", () => {
     L.inviteBoost({ userId: inviter, hours: 24, start: true });
     vi.advanceTimersByTime(25 * 3600_000);
     const before = L.userById(inviter).credits;
-    expect(L.qualifyReferral({ userId: friend, reward: 25_000 })).toBe(50_000);
-    expect(L.userById(inviter).credits - before).toBe(25_000);
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000 })).toBe(75_000);
+    expect(L.userById(inviter).credits - before).toBe(50_000);
+  });
+  it("pays $5 to the inviter without Discord, only after the friend verified 2 videos", () => {
+    const { L, inviter, friend } = setup();
+    L.run(`UPDATE users SET ads_watched = 1 WHERE id = ?`, friend);
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000, minVideos: 2 })).toBe(0);
+    L.run(`UPDATE users SET ads_watched = 2 WHERE id = ?`, friend);
+    const before = L.userById(inviter).credits;
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000, minVideos: 2 })).toBe(75_000);
+    expect(L.userById(inviter).credits - before).toBe(50_000);
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000 })).toBe(0); // only once
+  });
+  it("stops paying once the inviter reaches the paid-invite cap", () => {
+    const { L, inviter, friend } = setup();
+    L.run(`INSERT INTO app_settings (key, value, updated_at) VALUES ('referral_max_paid','0',?) ON CONFLICT(key) DO UPDATE SET value='0'`, new Date().toISOString());
+    expect(L.qualifyReferral({ userId: friend, reward: 25_000, inviterReward: 50_000 })).toBe(0);
+    void inviter;
   });
   it("cannot be restarted or started without start:true", () => {
     const { L, inviter } = setup();

@@ -231,11 +231,15 @@ export class Ledger extends DurableObject {
       `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('last_x_sync','0',?)`,
       nowIso(),
     );
-    // $0.25 per verified ad (2,500 tokens).
+    // $1 per verified ad (10,000 tokens). One-time raise from the old $0.25 rate; later admin changes stick.
     this.run(
-      `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ad_reward_tokens','2500',?)`,
+      `INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('ad_reward_tokens','10000',?)`,
       nowIso(),
     );
+    if (!this.one(`SELECT 1 AS ok FROM app_settings WHERE key = 'reward_v2_done'`)) {
+      this.run(`UPDATE app_settings SET value = '10000', updated_at = ? WHERE key = 'ad_reward_tokens' AND CAST(value AS INTEGER) < 10000`, nowIso());
+      this.run(`INSERT INTO app_settings (key, value, updated_at) VALUES ('reward_v2_done','1',?)`, nowIso());
+    }
     this.run(`UPDATE app_settings SET value = '2500' WHERE key = 'ad_reward_tokens' AND value = '20000'`);
     const defaults = [
       ["agent_enabled", "1"],
@@ -466,11 +470,17 @@ export class Ledger extends DurableObject {
    */
   qualifyReferral(p) {
     const u = this.userById(p.userId);
-    if (!u || !u.invited_by || u.test_account || u.blocked || !u.discord_id) return 0;
+    // No Discord needed: a friend who verified real videos on their own device is the proof.
+    if (!u || !u.invited_by || u.test_account || u.blocked) return 0;
+    if (Number(u.ads_watched ?? 0) < Math.max(1, Number(p.minVideos ?? 2))) return 0;
     const ref = this.one(`SELECT * FROM referrals WHERE invited_id = ? AND qualified_at IS NULL`, u.id);
     if (!ref) return 0;
     const inviter = this.userById(ref.inviter_id);
-    if (!inviter || inviter.test_account || inviter.blocked || !inviter.discord_id || inviter.referral_rewards_disabled) return 0;
+    if (!inviter || inviter.test_account || inviter.blocked || inviter.referral_rewards_disabled) return 0;
+    const capRaw = Number(this.setting("referral_max_paid", "25"));
+    const maxPaid = Number.isFinite(capRaw) ? Math.max(0, capRaw) : 25;
+    const paidSoFar = Number(this.one(`SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND qualified_at IS NOT NULL`, inviter.id)?.n ?? 0);
+    if (paidSoFar >= maxPaid) return 0;
     const shared = this.one(
       `SELECT 1 AS ok FROM fingerprints a JOIN fingerprints b
        WHERE a.user_id = ? AND b.user_id = ?
@@ -484,7 +494,8 @@ export class Ledger extends DurableObject {
     const now = nowIso();
     // A live "double invite bonus" offer (see inviteBoost): the inviter gets 2x if it is still running.
     const boosted = !!inviter.invite_boost_until && inviter.invite_boost_until > now;
-    const inviterReward = boosted ? reward * 2 : reward;
+    const baseInviter = Math.max(0, Math.min(1_000_000, Number(p.inviterReward ?? reward)));
+    const inviterReward = boosted ? baseInviter * 2 : baseInviter;
     this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, reward, u.id);
     this.run(`UPDATE users SET credits = credits + ? WHERE id = ?`, inviterReward, inviter.id);
     for (const [uid, amount] of [[u.id, reward], [inviter.id, inviterReward]]) {
@@ -1185,7 +1196,7 @@ export class Ledger extends DurableObject {
         today(),
       );
       if (Number(claimedToday?.n ?? 0) >= Number(p.dailyLimit ?? 1000000)) return { ok: false, error: "DAILY_LIMIT" };
-      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 2_500)));
+      const reward = Math.max(0, Math.min(1_000_000, Number(p.reward ?? 10_000)));
       this.run(`UPDATE watch_sessions SET claimed = 1, completed = 1, response_text = ? WHERE id = ?`, p.text ?? null, s.id);
       this.run(
         `UPDATE users SET credits = credits + ?, ads_watched = ads_watched + 1, last_seen_at = ? WHERE id = ?`,
@@ -1195,7 +1206,7 @@ export class Ledger extends DurableObject {
         `INSERT INTO credit_log (id, user_id, ad_id, credits, response_text, kind, session_id, watched_ms, created_at) VALUES (?,?,?,?,?,'WATCH',?,?,?)`,
         rid("cl"), p.userId, s.ad_id, reward, p.text ?? null, s.id, Math.floor(watched), nowIso(),
       );
-      const referralPaid = this.qualifyReferral({ userId: p.userId, reward: p.referralReward ?? 25_000 });
+      const referralPaid = this.qualifyReferral({ userId: p.userId, reward: p.referralReward ?? 25_000, inviterReward: p.inviterReward ?? 50_000, minVideos: p.referralMinVideos ?? 2 });
       let bonus = { paid: 0, notes: [] };
       try { bonus = this.grantsAfterWatch(this.userById(p.userId)); } catch (e) { console.error("grants failed", e); }
       const fresh = this.userById(p.userId);
@@ -1505,7 +1516,7 @@ export class Ledger extends DurableObject {
       settings: {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
-        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "2500"))) || 2500,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "10000"))) || 10000,
       },
     };
   }
@@ -2155,7 +2166,7 @@ export class Ledger extends DurableObject {
       case "settings": return {
         sponsorEveryN: Number(this.setting("sponsor_every_n", "3")) || 3,
         lastXSync: Number(this.setting("last_x_sync", "0")) || 0,
-        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "2500"))) || 2500,
+        adRewardTokens: Number(this.setting("ad_reward_tokens", String(this.env.AD_REWARD_TOKENS ?? "10000"))) || 10000,
         agent: this.agentConfig(),
       };
       default: throw new Error(`Unknown op: ${op}`);

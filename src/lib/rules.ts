@@ -1,10 +1,14 @@
 // Business rules for earning and spending tokens (10,000 = $1).
 // Ad payout can be configured in Admin → Settings.
-// Current: $0.25 per verified ad = 2_500 tokens.
-export const REWARD_TOKENS_PER_AD = 2_500; // $0.25
+// Current: $1 per verified ad = 10_000 tokens.
+export const REWARD_TOKENS_PER_AD = 10_000; // $1
 export const SIGNUP_BONUS_TOKENS = 10_000; // $1
-export const INVITER_BONUS_TOKENS = 25_000; // $2.50
-export const INVITED_BONUS_TOKENS = 25_000; // $2.50
+export const INVITER_BONUS_TOKENS = 50_000; // $5 to whoever invites
+export const INVITED_BONUS_TOKENS = 25_000; // $2.50 to the friend who joins
+/** An invite pays once the friend has verified this many videos (stops throwaway accounts). */
+export const REFERRAL_MIN_VIDEOS = 2;
+/** Most paid invites per person; a higher cap can be set in app settings (referral_max_paid). */
+export const REFERRAL_MAX_PAID = 25;
 export const MIN_WATCH_SECONDS = 60;
 export const MIN_RESPONSE_CHARS = 60;
 export const MIN_RESPONSE_WORDS = 10;

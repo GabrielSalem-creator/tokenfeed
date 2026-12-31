@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { formatUsd } from "@/lib/money";
+import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { track } from "@/lib/track";
 
 export function RewardBurst({ amount, total, onDone }: { amount: number; total: number; onDone: () => void }) {
   const [shown, setShown] = useState(total - amount);
@@ -14,7 +17,7 @@ export function RewardBurst({ amount, total, onDone }: { amount: number; total: 
       if (p < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const to = setTimeout(onDone, 1800);
+    const to = setTimeout(onDone, 3200);
     return () => { cancelAnimationFrame(raf); clearTimeout(to); };
   }, [amount, total, onDone]);
 
@@ -27,6 +30,13 @@ export function RewardBurst({ amount, total, onDone }: { amount: number; total: 
         <div className="mt-8 border-t border-signal/20 pt-5 font-mono text-[12px] tabular text-[#9aa595]">
           Balance <span className="ml-2 text-signal">{formatUsd(shown)}</span>
         </div>
+        <Link
+          to="/dashboard"
+          onClick={() => track("exp_click", { exp: "post_claim_invite", variant: "five" })}
+          className="mt-5 block border border-signal/30 px-4 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-signal hover:bg-signal/10"
+        >
+          Invite a friend, get {formatUsd(INVITER_BONUS_TOKENS)} →
+        </Link>
       </div>
     </div>
   );

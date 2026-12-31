@@ -6,7 +6,7 @@ import { sha256 } from "@/lib/hash";
 const auth = () => import("./auth.server");
 const net = () => import("./network.server");
 import { trackServer } from "@/lib/api/track.server";
-import { REWARD_TOKENS_PER_AD, INVITED_BONUS_TOKENS, MIN_WATCH_SECONDS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped, parseGraderVerdict } from "@/lib/rules";
+import { REWARD_TOKENS_PER_AD, INVITED_BONUS_TOKENS, INVITER_BONUS_TOKENS, REFERRAL_MIN_VIDEOS, MIN_WATCH_SECONDS, DAILY_AD_LIMIT, TIKTOK_BLOCKED, TECH_HASHTAGS, looksHumanTyped, parseGraderVerdict } from "@/lib/rules";
 
 const deviceSchema = z.object({ deviceId: z.string().min(8).max(400) });
 const signalSchema = z.object({
@@ -127,7 +127,7 @@ export const claimReward = createServerFn({ method: "POST" })
     const info = await db<{ company: string | null; description: string | null; firstVideo?: boolean } | null>("sessionInfo", { userId: context.userId, sessionId: data.sessionId });
     if (!info) return { ok: false as const, error: ERR["SESSION_NOT_FOUND"] };
     // A user's very first video pays without the typed answer: the server-verified watch time, heartbeats and nonce still apply.
-    // 37 users finished a video and were never paid because of this step; one $0.25 per account is a cheap price to show them the reward.
+    // 37 users finished a video and were never paid because of this step; one $1 per account is a cheap price to show them the reward.
     const free = !!info.firstVideo;
     if (!free) {
       const bad = looksHumanTyped(data.text, data.typedChars);
@@ -139,7 +139,7 @@ export const claimReward = createServerFn({ method: "POST" })
     const reward = settings && Number(settings.adRewardTokens) > 0 ? Math.floor(Number(settings.adRewardTokens)) : REWARD_TOKENS_PER_AD;
     const r = await db<{ ok: boolean; total?: number; reward?: number; referralPaid?: number; bonus?: number; bonusNote?: string | null; error?: string }>("claim", {
       userId: context.userId, sessionId: data.sessionId, nonce: data.nonce, text: free ? "(first video, no proof required)" : data.text.trim(),
-      reward, referralReward: INVITED_BONUS_TOKENS, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
+      reward, referralReward: INVITED_BONUS_TOKENS, inviterReward: INVITER_BONUS_TOKENS, referralMinVideos: REFERRAL_MIN_VIDEOS, minSeconds: MIN_WATCH_SECONDS, dailyLimit: DAILY_AD_LIMIT,
     });
     if (!r.ok) { void trackServer(context.userId, "claim_fail", { reason: String(r.error ?? "unknown").toLowerCase(), stage: "ledger" }, "/watch"); return { ok: false as const, error: ERR[r.error ?? ""] ?? "Could not award tokens." }; }
     void trackServer(context.userId, "claim_ok", { reward }, "/watch");

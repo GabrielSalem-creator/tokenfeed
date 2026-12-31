@@ -12,7 +12,7 @@ import { SiteHeader } from "@/components/tf/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { INVITER_BONUS_TOKENS } from "@/lib/rules";
+import { INVITER_BONUS_TOKENS, INVITED_BONUS_TOKENS, REFERRAL_MIN_VIDEOS } from "@/lib/rules";
 import { QuickStart } from "@/components/tf/QuickStart";
 import { Copy } from "lucide-react";
 import { ChatPopup } from "@/components/tf/ChatPopup";
@@ -114,7 +114,7 @@ function Dashboard() {
               <p className="eyebrow text-primary">Referrals</p>
               <h2 className="mt-3 font-display text-[26px] font-semibold">Invite people</h2>
               <p className="mt-2 max-w-xl text-[13px] leading-6 text-muted-foreground">
-                Share your unique link. When someone joins from it, links Discord, and verifies their first ad, you both get {formatUsd(INVITER_BONUS_TOKENS)}.
+                Share your unique link. You get {formatUsd(INVITER_BONUS_TOKENS)} of AI credit for every friend who joins from it and verifies {REFERRAL_MIN_VIDEOS} videos, and they get {formatUsd(INVITED_BONUS_TOKENS)}. No Discord needed. Up to 25 paid invites per person.
               </p>
               {p.referral_rewards_disabled && (
                 <p className="mt-3 border-l-2 border-hot bg-hot/8 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-hot">

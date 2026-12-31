@@ -9,7 +9,8 @@ describe("money display", () => {
   });
 
   it("shows cents for partial amounts", () => {
-    expect(formatUsd(INVITER_BONUS_TOKENS)).toBe("$2.50");
+    expect(formatUsd(INVITER_BONUS_TOKENS)).toBe("$5");
+    expect(formatUsd(25_000)).toBe("$2.50");
     expect(formatUsd(3_000)).toBe("$0.30");
   });
 
