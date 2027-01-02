@@ -97,7 +97,7 @@ export const Route = createFileRoute("/api/public/v1/alwaysllm")({
           if (!r?.ok) return fail(429, "Rate limit reached. Retry shortly.", "rate_limit", { "Retry-After": String(Math.max(1, r?.retryAfter ?? 60)) });
         }
 
-        // Bill as "big-pickle" (multiplier 1) on measured/prompt estimate.
+        // Bill as "big-pickle" ($1 per 1M) on measured/prompt estimate.
         const me = await db<{ user?: { credits: number } } | null>("me", { userId: k.userId }).catch(() => null);
         const balance = Math.max(0, Number(me?.user?.credits ?? 0));
         const estimated = reserveTokensForModel("big-pickle", body.messages ?? [{ role: "user", content: prompt }], 2048, "opencode");

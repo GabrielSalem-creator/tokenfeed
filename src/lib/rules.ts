@@ -124,14 +124,20 @@ export function estimatePromptTokens(messages: { role?: unknown; content?: unkno
   return estimateTokens(text) + messages.length * 4;
 }
 
-/** Credit price per 1M tokens, input and output billed the same. 10,000 credit tokens = $1. */
+/**
+ * A model's multiplier is its price in dollars per 1M tokens (input, output and reasoning billed the same),
+ * set near what the same class of model costs elsewhere. 10,000 credit tokens = $1, so 1M tokens x multiplier
+ * dollars = multiplier x 10,000 credit tokens, which is `tokens x multiplier / 100`.
+ */
+export const CREDIT_PRICE_DIVISOR = 100;
+
 export function usdPerMillionTokens(model: ModelId): number {
-  return Math.round((MODELS[model].multiplier * 1_000_000) / 10_000);
+  return MODELS[model].multiplier;
 }
 
 export function tokenCostForModel(model: ModelId, totalTokens: number): number {
   const m = MODELS[model].multiplier;
-  return Math.max(1, Math.ceil(Math.max(0, totalTokens) * m));
+  return Math.max(1, Math.ceil((Math.max(0, totalTokens) * m) / CREDIT_PRICE_DIVISOR));
 }
 
 export type TokenUsage = {

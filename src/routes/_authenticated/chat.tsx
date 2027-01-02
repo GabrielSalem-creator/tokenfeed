@@ -85,7 +85,7 @@ function ChatPage() {
           </div>
           <div className="bg-card p-4 md:w-60">
             <p className="eyebrow">Rate / balance</p>
-            <p className="readout mt-2 text-sm"><span className="text-primary">x{active?.multiplier ?? 1}</span> · {formatUsd(tokens)}</p>
+            <p className="readout mt-2 text-sm"><span className="text-primary">${active?.multiplier ?? 1}/1M</span> · {formatUsd(tokens)}</p>
             <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               Reserve ~{formatUsd(estimate)}{lastCost !== null ? ` · last ${formatUsd(lastCost)}` : ""}
             </p>
