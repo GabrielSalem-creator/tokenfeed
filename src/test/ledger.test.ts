@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 // @ts-expect-error plain JS worker
 import { Ledger, grantVariant } from "../../db-worker/src/index.js";
+// @ts-expect-error plain JS worker
 import { buildAnalytics } from "../../db-worker/src/analytics.js";
 
 function makeLedger() {
