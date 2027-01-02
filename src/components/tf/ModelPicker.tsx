@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MODELS, usdPerMillionTokens, tokenCostForModel, REWARD_TOKENS_PER_AD } from "@/lib/rules";
 
 type Id = keyof typeof MODELS;
-const GROUPS = [["raycode", "GPT"], ["lovable", "Videotron hosted"], ["alwaysllm", "Community mesh"], ["opencode", "Free open models"]] as const;
+const GROUPS = [["raycode", "GPT"], ["kimi", "Kimi"], ["lovable", "Videotron hosted"], ["alwaysllm", "Community mesh"], ["opencode", "Free open models"]] as const;
 const ads = (id: Id) => Math.max(0.1, Math.round((tokenCostForModel(id, 1200) / REWARD_TOKENS_PER_AD) * 10) / 10);
 
 export function ModelPicker({ value, onChange, unlocked }: { value: string; onChange: (id: string) => void; unlocked: boolean }) {
@@ -46,7 +46,7 @@ export function ModelPicker({ value, onChange, unlocked }: { value: string; onCh
                       onClick={() => { onChange(id); setOpen(false); setQ(""); }}
                       className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors ${locked ? "cursor-not-allowed opacity-45" : "hover:bg-secondary"} ${id === value ? "bg-secondary" : ""}`}>
                       <span className="min-w-0">
-                        <span className="flex items-center gap-2"><span className="truncate font-display text-[13.5px] font-semibold">{m.label}</span>{locked && <span className="border border-hot/40 px-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-hot">Locked</span>}{"vision" in m && m.vision && <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-muted-foreground">Vision</span>}</span>
+                        <span className="flex items-center gap-2"><span className="truncate font-display text-[13.5px] font-semibold">{m.label}</span>{locked && <span className="border border-hot/40 px-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-hot">Locked</span>}{"uncensored" in m && m.uncensored && <span className="border border-primary/40 px-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-primary">Uncensored</span>}{"vision" in m && m.vision && <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-muted-foreground">Vision</span>}</span>
                         <span className="block truncate text-[11.5px] text-muted-foreground">{m.desc}</span>
                       </span>
                       <span className="shrink-0 text-right font-mono text-[10px] leading-4"><span className="block text-primary">~{ads(id)} ad/msg</span><span className="block text-muted-foreground">${usdPerMillionTokens(id)}/1M</span></span>

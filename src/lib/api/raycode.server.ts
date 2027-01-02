@@ -7,8 +7,19 @@ import { cfEnv } from "./cf.server";
 
 export const RAYCODE_DEFAULT_BASE = "https://raycode.site/v1";
 
-export function raycodeConfigured(): boolean {
-  return !!cfEnv().RAYCODE_API_KEY;
+/** Kimi runs on our own gateway (kimi_gateway.py); it speaks the same OpenAI-compatible protocol. */
+export type UpstreamProvider = "raycode" | "kimi";
+
+function upstreamOf(provider: UpstreamProvider): { key: string | undefined; base: string | undefined; name: string } {
+  const env = cfEnv();
+  return provider === "kimi"
+    ? { key: env.KIMI_API_KEY, base: env.KIMI_BASE_URL, name: "KIMI" }
+    : { key: env.RAYCODE_API_KEY, base: env.RAYCODE_BASE_URL || RAYCODE_DEFAULT_BASE, name: "RAYCODE" };
+}
+
+export function raycodeConfigured(provider: UpstreamProvider = "raycode"): boolean {
+  const u = upstreamOf(provider);
+  return !!u.key && !!u.base;
 }
 
 export type RaycodeOptions = {
@@ -32,16 +43,16 @@ export function raycodeBody(model: string, messages: unknown[], o: RaycodeOption
 }
 
 /** Returns the raw upstream Response (caller reads JSON or the SSE stream). */
-export async function raycodeFetch(model: string, messages: unknown[], o: RaycodeOptions = {}): Promise<Response> {
-  const env = cfEnv();
-  if (!env.RAYCODE_API_KEY) throw new Error("RAYCODE_API_KEY is not configured");
-  const base = (env.RAYCODE_BASE_URL || RAYCODE_DEFAULT_BASE).replace(/\/$/, "");
+export async function raycodeFetch(model: string, messages: unknown[], o: RaycodeOptions = {}, provider: UpstreamProvider = "raycode"): Promise<Response> {
+  const up = upstreamOf(provider);
+  if (!up.key || !up.base) throw new Error(`${up.name}_API_KEY / ${up.name}_BASE_URL is not configured`);
+  const base = up.base.replace(/\/$/, "");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), o.timeoutMs ?? 120_000);
   try {
     return await fetch(base + "/chat/completions", {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.RAYCODE_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${up.key}`, "Content-Type": "application/json" },
       body: JSON.stringify(raycodeBody(model, messages, o)),
       signal: ctrl.signal,
     });

@@ -31,7 +31,7 @@ export function modelUnlockProgress(invitedCount: number, adsWatched: number) {
   };
 }
 
-export type ModelProvider = "lovable" | "opencode" | "alwaysllm" | "raycode";
+export type ModelProvider = "lovable" | "opencode" | "alwaysllm" | "raycode" | "kimi";
 type ModelDef = {
   gateway: string;
   /** Multiplier over measured prompt+completion tokens (1 = 1:1). */
@@ -43,6 +43,8 @@ type ModelDef = {
   fallback?: string;
   context?: number;
   vision?: boolean;
+  /** Shown as an "Uncensored" badge; set only for models the owner offers without extra filtering. */
+  uncensored?: boolean;
   /** When true, the model is locked and requires >=5 invites and >=10 ads watched to unlock. */
   locked?: boolean;
 };
@@ -84,6 +86,9 @@ export const MODELS = {
   "gpt-5.4-mini-2026-03-17": { gateway: "gpt-5.4-mini-2026-03-17", multiplier: 1, label: "GPT-5.4 Mini (2026-03-17)", desc: "Pinned snapshot of GPT-5.4 Mini", provider: "raycode", vision: true, context: 400000 },
   "gpt-5.4-nano-2026-03-17": { gateway: "gpt-5.4-nano-2026-03-17", multiplier: 1, label: "GPT-5.4 Nano (2026-03-17)", desc: "Pinned snapshot of GPT-5.4 Nano", provider: "raycode", vision: true, context: 400000 },
   "gpt-5.2-2025-12-11": { gateway: "gpt-5.2-2025-12-11", multiplier: 2, label: "GPT-5.2 (2025-12-11)", desc: "Pinned snapshot of GPT-5.2", provider: "raycode", vision: true, context: 400000 },
+  "kimi-k3.1-pro": { gateway: "kimi-k3.1-pro", multiplier: 3, label: "Kimi K3.1 Pro", desc: "Moonshot Kimi, strongest reasoning", provider: "kimi", uncensored: true, context: 128000 },
+  "kimi-k3.2-flash": { gateway: "kimi-k3.2-flash", multiplier: 1, label: "Kimi K3.2 Flash", desc: "Moonshot Kimi, fast and cheap", provider: "kimi", uncensored: true, context: 128000 },
+  "kimi": { gateway: "kimi", multiplier: 2, label: "Kimi (auto)", desc: "Pro first, falls back to Flash", provider: "kimi", uncensored: true, context: 128000 },
   "big-pickle": { gateway: "opencode/big-pickle", multiplier: 1, label: "Big Pickle", desc: "OpenCode all-round model", provider: "opencode" },
   "deepseek-v4.1-flash": { gateway: "opencode/deepseek-v4.1-flash-free", multiplier: 1, label: "DeepSeek V4.1 Flash", desc: "Fast DeepSeek, reads images", provider: "opencode", vision: true },
   "muse-ember-1.1": { gateway: "opencode/muse-ember-1.1-free", multiplier: 1, label: "Muse Ember 1.1", desc: "Meta Muse Ember, reads images", provider: "opencode", vision: true },

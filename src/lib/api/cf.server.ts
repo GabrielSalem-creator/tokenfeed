@@ -24,6 +24,8 @@ export type CfEnv = {
   OPENCODE_VPS_KEY?: string;
   RAYCODE_API_KEY?: string;
   RAYCODE_BASE_URL?: string;
+  KIMI_API_KEY?: string;
+  KIMI_BASE_URL?: string;
   ALWAYSLLM_URL?: string;
   TWITTER_BEARER_TOKEN?: string;
   ADMIN_EMAILS?: string;

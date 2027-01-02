@@ -118,15 +118,16 @@ export const chatCompletion = createServerFn({ method: "POST" })
         // fall through to the OpenCode fallback
       }
 
-      if (model.provider === "raycode") {
+      if (model.provider === "raycode" || model.provider === "kimi") {
+        const up = model.provider;
         const { raycodeFetch, raycodeConfigured } = await import("./raycode.server");
-        if (!raycodeConfigured()) {
+        if (!raycodeConfigured(up)) {
           await refund();
           return { ok: false as const, error: "This model is not available right now. Try another one.", remainingTokens: await freshCredits() };
         }
         let j: any = null;
         try {
-          const upstream = await raycodeFetch(model.gateway, data.messages as any, { maxTokens: 2048 });
+          const upstream = await raycodeFetch(model.gateway, data.messages as any, { maxTokens: 2048 }, up);
           if (upstream.ok) j = await upstream.json().catch(() => null);
         } catch { /* handled below */ }
         const text = String(j?.choices?.[0]?.message?.content ?? "");

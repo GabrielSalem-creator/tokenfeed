@@ -204,9 +204,10 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         };
 
         try {
-          if (model.provider === "raycode") {
+          if (model.provider === "raycode" || model.provider === "kimi") {
+            const up = model.provider;
             const { raycodeFetch, raycodeConfigured, meterSse } = await import("@/lib/api/raycode.server");
-            if (!raycodeConfigured()) {
+            if (!raycodeConfigured(up)) {
               await refund(); logEvent("provider_error", `raycode not configured for ${modelId}`);
               return fail(503, "This model is not available right now. Try another model.");
             }
@@ -218,7 +219,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
               ...(body.stop !== undefined ? { stop: body.stop } : {}),
             };
             let upstream: Response;
-            try { upstream = await raycodeFetch(model.gateway, body.messages as any, opts); }
+            try { upstream = await raycodeFetch(model.gateway, body.messages as any, opts, up); }
             catch (e) { await refund(); logEvent("provider_error", `raycode ${modelId}: ${String((e as Error)?.message ?? e)}`); return fail(502, "Model is busy or unavailable, try again shortly"); }
             if (!upstream.ok || !upstream.body && body.stream) {
               await refund();
