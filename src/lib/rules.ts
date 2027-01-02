@@ -130,14 +130,16 @@ export function estimatePromptTokens(messages: { role?: unknown; content?: unkno
 }
 
 /**
- * A model's multiplier is its price in dollars per 1M tokens (input, output and reasoning billed the same),
- * set near what the same class of model costs elsewhere. 10,000 credit tokens = $1, so 1M tokens x multiplier
- * dollars = multiplier x 10,000 credit tokens, which is `tokens x multiplier / 100`.
+ * A model's multiplier is its list price in dollars per 1M tokens (input, output and reasoning billed the same).
+ * We charge one fifth of it (PRICE_DISCOUNT): the same prompt, a fifth of the cost. 10,000 credit tokens = $1,
+ * so 1M tokens at `multiplier` dollars is `tokens x multiplier / 100` credit tokens before the discount.
  */
-export const CREDIT_PRICE_DIVISOR = 100;
+export const PRICE_DISCOUNT = 5;
+export const CREDIT_PRICE_DIVISOR = 100 * PRICE_DISCOUNT;
 
+/** What a user pays per 1M tokens, in dollars (can be a fraction of a dollar). */
 export function usdPerMillionTokens(model: ModelId): number {
-  return MODELS[model].multiplier;
+  return Math.round((MODELS[model].multiplier / PRICE_DISCOUNT) * 100) / 100;
 }
 
 export function tokenCostForModel(model: ModelId, totalTokens: number): number {

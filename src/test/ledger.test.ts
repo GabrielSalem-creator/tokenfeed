@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 // @ts-expect-error plain JS worker
 import { Ledger, grantVariant } from "../../db-worker/src/index.js";
+import { buildAnalytics } from "../../db-worker/src/analytics.js";
 
 function makeLedger() {
   const db = new DatabaseSync(":memory:");
@@ -254,5 +255,21 @@ describe("ad reward setting", () => {
     const L = makeLedger();
     expect(L.setting("ad_reward_tokens", "0")).toBe("10000");
     expect(L.one(`SELECT value FROM app_settings WHERE key = 'reward_v2_done'`)?.value).toBe("1");
+  });
+});
+
+describe("satisfaction analytics", () => {
+  it("turns thumbs and survey answers into a score, and reports the accounting", () => {
+    const L = makeLedger();
+    const a = L.auth({ email: "a@example.com", sub: "g-a", provider: "google", signupBonusTokens: 10_000 });
+    const uid = a.user?.id ?? L.one(`SELECT id FROM users WHERE email = 'a@example.com'`).id;
+    const ev = (kind: string, props: object) => L.run(`INSERT INTO events (id, user_id, kind, props, created_at) VALUES (?,?,?,?,?)`, "e" + Math.random(), uid, kind, JSON.stringify(props), new Date().toISOString());
+    ev("chat_feedback", { model: "kimi", value: "up" }); ev("chat_feedback", { model: "kimi", value: "down" }); ev("chat_feedback_reason", { reason: "too slow" }); ev("nps", { score: 10 });
+    const d = buildAnalytics(L, {});
+    expect(d.love.thumbs).toMatchObject({ up: 1, down: 1, pctUp: 50 });
+    expect(d.love.thumbs.reasons[0]).toEqual({ reason: "too slow", n: 1 });
+    expect(d.love.nps).toMatchObject({ n: 1, score: 100, promoters: 1 });
+    expect(d.love.accounting.costRatio).toBeGreaterThan(0);
+    expect(typeof d.love.verdict).toBe("string");
   });
 });

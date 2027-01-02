@@ -513,8 +513,63 @@ export function buildAnalytics(L, opts = {}) {
     return out;
   })();
 
+  // ---------- Do people like it? Satisfaction signals + the accounting behind them ----------
+  const love = (() => {
+    const ev = L.q(`SELECT user_id, kind, props, created_at FROM events WHERE kind IN ('chat_feedback','chat_feedback_reason','nps') AND user_id IS NOT NULL AND created_at >= ? ORDER BY created_at ASC LIMIT 50000`, since);
+    const parse = (e) => { try { return JSON.parse(e.props ?? "{}"); } catch { return {}; } };
+    const byModel = new Map(); const reasons = new Map(); const nps = new Map(); const voters = { up: new Set(), down: new Set() };
+    for (const e of ev) {
+      const p = parse(e);
+      if (e.kind === "chat_feedback") {
+        const m = String(p.model ?? "?"); const g = byModel.get(m) ?? { model: m, up: 0, down: 0 };
+        if (p.value === "up") { g.up++; voters.up.add(e.user_id); } else if (p.value === "down") { g.down++; voters.down.add(e.user_id); }
+        byModel.set(m, g);
+      } else if (e.kind === "chat_feedback_reason") reasons.set(String(p.reason ?? "?"), (reasons.get(String(p.reason ?? "?")) ?? 0) + 1);
+      else if (e.kind === "nps" && Number.isFinite(Number(p.score))) nps.set(e.user_id, Math.max(0, Math.min(10, Math.round(Number(p.score))))); // latest answer per user
+    }
+    const scores = [...nps.values()];
+    const promoters = scores.filter((x) => x >= 9).length, detractors = scores.filter((x) => x <= 6).length;
+    const up = [...byModel.values()].reduce((a, g) => a + g.up, 0), down = [...byModel.values()].reduce((a, g) => a + g.down, 0);
+    const retained = (ids) => { const us = rows.filter((u) => ids.has(u.id)); return us.length ? Math.round((us.filter((u) => u.daysActiveCount > 1).length / us.length) * 100) : null; };
+    const chatUsers = new Set(callRows.map((c) => c.user_id));
+    const chatters = rows.filter((u) => chatUsers.has(u.id)), others = rows.filter((u) => !chatUsers.has(u.id));
+    const ret = (us) => us.length ? Math.round((us.filter((u) => u.daysActiveCount > 1).length / us.length) * 100) : null;
+
+    // Accounting: what we issued, what was actually used, what it plausibly costs us.
+    const issued = Number(L.one(`SELECT COALESCE(SUM(credits),0) AS n FROM credit_log WHERE credits > 0`)?.n ?? 0);
+    const spent = callRows.reduce((a, c) => a + c.cost, 0);
+    const outstanding = rows.reduce((a, u) => a + Number(u.credits ?? 0), 0);
+    const costRatio = Math.max(0, Number(L.setting("cost_ratio", "0.05")) || 0);          // real $ we pay per $1 of credit spent (replace with provider invoices)
+    const revPerVideo = Math.max(0, Number(L.setting("revenue_per_video_usd", "0")) || 0); // what one verified video earns us (ad revenue or sponsor fee)
+    const videos = Number(L.one(`SELECT COUNT(*) AS n FROM credit_log WHERE kind = 'WATCH'`)?.n ?? 0);
+    const active30 = rows.filter((u) => u.inactiveDays <= 30 && u.activeDays.length).length || 1;
+    const spentUsd = spent / TOK_PER_USD, revenueUsd = videos * revPerVideo;
+    const accounting = {
+      issuedUsd: issued / TOK_PER_USD, spentUsd, outstandingUsd: outstanding / TOK_PER_USD,
+      usedPct: issued ? Math.round((spent / issued) * 100) : 0,
+      costRatio, estProviderCostUsd: spentUsd * costRatio, revPerVideo, videos, estRevenueUsd: revenueUsd,
+      estMarginUsd: revenueUsd - spentUsd * costRatio,
+      costPerActiveUserUsd: (spentUsd * costRatio) / active30,
+      assumptions: "Provider cost = credit spent x cost_ratio. Revenue = verified videos x revenue_per_video_usd. Both are settings until you enter real invoices and ad income.",
+    };
+    const byModelRows = [...byModel.values()].map((g) => ({ ...g, pctUp: g.up + g.down ? Math.round((g.up / (g.up + g.down)) * 100) : null })).sort((a, b) => b.up + b.down - (a.up + a.down));
+    return {
+      thumbs: { up, down, pctUp: up + down ? Math.round((up / (up + down)) * 100) : null, byModel: byModelRows, reasons: [...reasons].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n) },
+      nps: { n: scores.length, score: scores.length ? Math.round(((promoters - detractors) / scores.length) * 100) : null, promoters, detractors },
+      behaviour: { chatUsers: chatters.length, chatReturnPct: ret(chatters), nonChatReturnPct: ret(others), thumbsUpReturnPct: retained(voters.up), thumbsDownReturnPct: retained(voters.down) },
+      accounting,
+      verdict: (() => {
+        if (scores.length < 20 && up + down < 30) return "Not enough feedback yet to judge. Need about 30 thumbs or 20 survey answers; the prompts are now live.";
+        const good = [];
+        if (up + down >= 30) good.push(up / (up + down) >= 0.75 ? "replies are liked (75%+ thumbs up)" : "replies are not liked enough (under 75% thumbs up)");
+        if (scores.length >= 20) good.push(((promoters - detractors) / scores.length) >= 0.3 ? "survey score is healthy (NPS 30+)" : "survey score is weak (NPS under 30)");
+        return good.join("; ");
+      })(),
+    };
+  })();
+
   return {
-    generatedAt: new Date(now).toISOString(), windowDays, overview, series, funnels: { earn, spend, retain }, cohorts, avgRet, segments,
+    generatedAt: new Date(now).toISOString(), windowDays, love, overview, series, funnels: { earn, spend, retain }, cohorts, avgRet, segments,
     watch, api, audience, traffic, economics, experiments, insights,
     users: rows.map((u) => ({ id: u.id, segment: u.segment, inactiveDays: u.inactiveDays, starts: u.starts, completes: u.completes, claims: u.claims, apiCalls: u.apiCalls, daysActive: u.daysActiveCount, device: u.device, source: u.source })),
   };

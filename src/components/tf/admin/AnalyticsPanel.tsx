@@ -333,6 +333,35 @@ export function AnalyticsPanel() {
         )}
       </Card>
 
+      {d.love && (
+        <Card title="Do people like it?" sub={d.love.verdict}>
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="text-xs">
+              <p className="eyebrow mb-1">Reply thumbs</p>
+              <p className="text-lg">{d.love.thumbs.pctUp == null ? "no votes yet" : `${d.love.thumbs.pctUp}% up`} <span className="text-muted-foreground">({d.love.thumbs.up} up, {d.love.thumbs.down} down)</span></p>
+              {d.love.thumbs.reasons.length > 0 && <p className="mt-1 text-muted-foreground">Why down: {d.love.thumbs.reasons.map((r: any) => `${r.reason} ${r.n}`).join(", ")}</p>}
+              {d.love.thumbs.byModel.slice(0, 6).map((m: any) => <p key={m.model} className="text-muted-foreground">{m.model}: {m.pctUp ?? "-"}% up ({m.up + m.down})</p>)}
+            </div>
+            <div className="text-xs">
+              <p className="eyebrow mb-1">Would recommend (0-10)</p>
+              <p className="text-lg">{d.love.nps.score == null ? "no answers yet" : `NPS ${d.love.nps.score}`} <span className="text-muted-foreground">({d.love.nps.n} answers)</span></p>
+              <p className="text-muted-foreground">{d.love.nps.promoters} promoters, {d.love.nps.detractors} detractors</p>
+              <p className="eyebrow mb-1 mt-3">Comes back after day 1</p>
+              <p>Chatted: {d.love.behaviour.chatReturnPct ?? "-"}% ({d.love.behaviour.chatUsers}) · never chatted: {d.love.behaviour.nonChatReturnPct ?? "-"}%</p>
+              <p className="text-muted-foreground">Thumbs up: {d.love.behaviour.thumbsUpReturnPct ?? "-"}% · thumbs down: {d.love.behaviour.thumbsDownReturnPct ?? "-"}%</p>
+            </div>
+            <div className="text-xs">
+              <p className="eyebrow mb-1">Accounting</p>
+              <p>Credit issued ${d.love.accounting.issuedUsd.toFixed(2)} · used ${d.love.accounting.spentUsd.toFixed(2)} ({d.love.accounting.usedPct}%)</p>
+              <p>Left in wallets ${d.love.accounting.outstandingUsd.toFixed(2)}</p>
+              <p>Est. provider cost ${d.love.accounting.estProviderCostUsd.toFixed(2)} (ratio {d.love.accounting.costRatio})</p>
+              <p>Est. revenue ${d.love.accounting.estRevenueUsd.toFixed(2)} ({d.love.accounting.videos} videos x ${d.love.accounting.revPerVideo})</p>
+              <p className={d.love.accounting.estMarginUsd < 0 ? "text-hot" : ""}>Est. margin ${d.love.accounting.estMarginUsd.toFixed(2)} · cost per active user ${d.love.accounting.costPerActiveUserUsd.toFixed(3)}</p>
+              <p className="mt-1 text-muted-foreground">{d.love.accounting.assumptions} Settings: cost_ratio, revenue_per_video_usd.</p>
+            </div>
+          </div>
+        </Card>
+      )}
       {d.grants && (
         <Card title="Automatic credit grants" sub={`Real credit added to wallets by experiments. Budget today: ${(d.grants.spentToday / 10000).toFixed(2)} of $${(d.grants.dailyCap / 10000).toFixed(2)} (face value). ${d.grants.enabled ? "Switch is ON." : "Switch is OFF, nothing is paid."} Control = holdout, gets nothing.`}>
           {!Object.keys(d.grants.offers ?? {}).length ? <p className="text-xs text-muted-foreground">No grants logged yet. Offers appear once eligible users (7+ days old, 3+ videos, away 2+ days; or reaching their 3rd video) show up.</p> : (

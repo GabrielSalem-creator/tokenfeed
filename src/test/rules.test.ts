@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { tokenCostForModel, usdPerMillionTokens } from "@/lib/rules";
 import { REWARD_TOKENS_PER_AD, MIN_WATCH_SECONDS, MIN_RESPONSE_CHARS, MIN_RESPONSE_WORDS, DAILY_AD_LIMIT, modelUnlockProgress, parseAdUrl, looksHumanTyped, parseGraderVerdict, interleave } from "@/lib/rules";
 
 const good = "This product generates fast video clips from text prompts easily";
@@ -79,7 +80,7 @@ describe("token metering", () => {
     const reserve = reserveTokensForModel("big-pickle", [{ role: "user", content: "how are you" }], 2048, "opencode");
     const hosted = reserveTokensForModel("big-pickle", [{ role: "user", content: "how are you" }], 2048, "lovable");
     expect(reserve).toBeGreaterThan(hosted);
-    expect(reserve).toBeGreaterThanOrEqual(30);
+    expect(reserve).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -156,5 +157,13 @@ describe("experiment assignment", () => {
     const counts: Record<string, number> = {};
     for (let i = 0; i < 3000; i++) { const v = expVariant("u" + i, "invite_pop"); counts[v] = (counts[v] ?? 0) + 1; }
     for (const v of EXPERIMENTS.invite_pop.variants) expect(counts[v]).toBeGreaterThan(850);
+  });
+});
+
+describe("prices", () => {
+  it("charges one fifth of list price: 1M tokens at 5x list costs what 1M tokens at 1x list used to", () => {
+    expect(tokenCostForModel("gpt-5.5", 1_000_000)).toBe(10_000);      // list $5/1M -> $1 charged
+    expect(usdPerMillionTokens("gpt-5.5")).toBe(1);
+    expect(usdPerMillionTokens("gpt-5.4-mini")).toBe(0.2);
   });
 });
