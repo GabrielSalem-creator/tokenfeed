@@ -18,6 +18,7 @@ function upstreamOf(provider: UpstreamProvider): { key: string | undefined; base
 }
 
 export function raycodeConfigured(provider: UpstreamProvider = "raycode"): boolean {
+  if (provider === "kimi") return true; // runs inside the Worker (kimi.server.ts), no secret needed
   const u = upstreamOf(provider);
   return !!u.key && !!u.base;
 }
@@ -44,6 +45,10 @@ export function raycodeBody(model: string, messages: unknown[], o: RaycodeOption
 
 /** Returns the raw upstream Response (caller reads JSON or the SSE stream). */
 export async function raycodeFetch(model: string, messages: unknown[], o: RaycodeOptions = {}, provider: UpstreamProvider = "raycode"): Promise<Response> {
+  if (provider === "kimi") {
+    const { kimiResponse } = await import("./kimi.server");
+    return kimiResponse(model, messages, !!o.stream);
+  }
   const up = upstreamOf(provider);
   if (!up.key || !up.base) throw new Error(`${up.name}_API_KEY / ${up.name}_BASE_URL is not configured`);
   const base = up.base.replace(/\/$/, "");

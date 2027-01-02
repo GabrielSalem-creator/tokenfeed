@@ -2122,6 +2122,9 @@ export class Ledger extends DurableObject {
       case "adminSaveSettings": return this.adminSaveSettings(p);
       case "syncAds": return this.syncAds(p);
       case "inviteBoost": return this.inviteBoost(p);
+      // Account-pool storage for the Kimi providers (only keys that start with "kimi_pool").
+      case "poolGet": { const k = String(p.key ?? ""); if (!k.startsWith("kimi_pool")) return { value: null }; return { value: this.setting(k, null) }; }
+      case "poolSet": { const k = String(p.key ?? ""); if (!k.startsWith("kimi_pool")) return { ok: false }; this.setSetting(k, String(p.value ?? "")); return { ok: true }; }
       case "comebackOffer": return this.comebackOffer(p);
       case "comebackClaim": return this.comebackClaim(p);
       case "grantsReport": return this.grantsReport();
